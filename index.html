@@ -1878,7 +1878,8 @@ html.desktop .dock{max-width:560px}
     drag: null,
     modalOpen: false,
     sensor: { yaw: 0, pitch: 0, roll: 0, yawS: 0, pitchS: 0, rollS: 0,
-              yawOff: 0, pitchOff: 0, has: false, raw: null, alpha: null, source: "none" },
+              yawOff: 0, pitchOff: 0, has: false, raw: null, alpha: null,
+              source: "none", absolute: false },
     camera: { ready: false, error: null, facing: "environment" },
     handedness: "Right",
     lastGunFire: 0,
@@ -3029,7 +3030,25 @@ html.desktop .dock{max-width:560px}
       this.started = true;
       // В APK-вебвью оси экрана уже приведены к ландшафту системой
       try { this.mirrored = /HorizonSpatialOS/i.test(navigator.userAgent) ? false : false; } catch (e) {}
-      window.addEventListener("deviceorientation", this.onOrientation.bind(this), true);
+
+      // Android/Chrome: сначала абсолютный датчик (компас + гироскоп),
+      // он не «уплывает». Относительный — запасной вариант.
+      const handler = this.onOrientation.bind(this);
+      let gotAbsolute = false;
+      if ("ondeviceorientationabsolute" in window || "DeviceOrientationEvent" in window) {
+        try {
+          window.addEventListener("deviceorientationabsolute", (e) => {
+            gotAbsolute = true;
+            S.sensor.absolute = true;
+            handler(e);
+          }, true);
+        } catch (e) {}
+      }
+      window.addEventListener("deviceorientation", (e) => {
+        // Если абсолютный поток уже идёт — относительный игнорируем
+        if (gotAbsolute && e.absolute !== true) return;
+        handler(e);
+      }, true);
       // Резерв: AbsoluteOrientationSensor (Chromium)
       this.tryAbsolute();
       // Проверка «живости» датчика
