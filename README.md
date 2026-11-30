@@ -36,10 +36,25 @@ tools/app/                      ← исходники Android-обёртки (W
 > Камера (`getUserMedia`) и гироскоп работают только в secure context:
 > **HTTPS** или `localhost`. По `http://192.168…` браузер их заблокирует.
 
-### Прямые ссылки (GitHub)
+### Прямые ссылки (CDN jsDelivr — открывается в браузере как обычная страница)
 
-* ОС: `https://raw.githubusercontent.com/artkot958-sys/game-ps1/arena/0dadc835-game-ps1/index.html`
-* APK: `https://raw.githubusercontent.com/artkot958-sys/game-ps1/arena/0dadc835-game-ps1/download/horizon-spatial-os.apk`
+* Страница скачивания (1 клик): `https://cdn.jsdelivr.net/gh/artkot958-sys/game-ps1@arena/0dadc835-game-ps1/download/index.html`
+* APK напрямую: `https://raw.githubusercontent.com/artkot958-sys/game-ps1/arena/0dadc835-game-ps1/download/horizon-spatial-os.apk`
+* ОС в браузере: `https://raw.githubusercontent.com/artkot958-sys/game-ps1/arena/0dadc835-game-ps1/index.html`
+
+> GitHub отдаёт `.html` как `text/plain`, поэтому «красивая» страница
+> открывается через jsDelivr. jsDelivr не отдаёт файлы больше 20 МБ —
+> APK (12,7 МБ) проходит, но при росте до 20 МБ используйте raw-ссылку.
+
+### Если ссылки недоступны — APK внутри одного HTML
+
+```bash
+python3 tools/bundle_apk.py    # → download/horizon-apk-bundle.html (17 МБ)
+```
+
+Этот файл можно скачать любым способом (мессенджер, флешка, облако) и открыть
+на телефоне: страница сама соберёт APK из встроенных частей и предложит
+установку. Интернет не нужен.
 
 Если `index.html` открыт без соседней папки `download/`, ссылка «Скачать APK»
 автоматически переключается на файл в GitHub-репозитории.
