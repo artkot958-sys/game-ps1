@@ -595,6 +595,8 @@ img,svg,video,canvas{display:block}
   color:#e6f0fc;transition:all var(--dur-fast);
 }
 .bbtn svg{width:15px;height:15px}
+.bbtn.dim{opacity:.34;box-shadow:none}
+.bbtn.dim:hover,.bbtn.dim.hot{background:rgba(255,255,255,.06);box-shadow:none}
 .bbtn:hover,.bbtn.hot{background:rgba(0,129,251,.35);box-shadow:0 0 0 1px rgba(140,215,255,.55),0 0 18px rgba(0,150,255,.45)}
 .burl-wrap{
   flex:1 1 auto;min-width:0;position:relative;display:flex;align-items:center;
@@ -2835,8 +2837,8 @@ html.desktop .dock{max-width:560px}
       w.html("[data-content]",
         '<div class="browser">' +
           '<div class="browser-bar">' +
-            '<button class="bbtn" type="button" data-act="br:back" aria-label="Назад">' + SVG.back + "</button>" +
-            '<button class="bbtn" type="button" data-act="br:fwd" aria-label="Вперёд">' + SVG.fwd + "</button>" +
+            '<button class="bbtn" type="button" data-act="br:back" data-b-back aria-label="Назад">' + SVG.back + "</button>" +
+            '<button class="bbtn" type="button" data-act="br:fwd" data-b-fwd aria-label="Вперёд">' + SVG.fwd + "</button>" +
             '<div class="burl-wrap"><span class="lock">' + SVG.lock + "</span>" +
               '<input class="burl" type="text" data-b-input inputmode="url" autocomplete="off" ' +
               'placeholder="Поиск или адрес сайта" ' +
@@ -2866,10 +2868,18 @@ html.desktop .dock{max-width:560px}
           e.stopPropagation();
         });
       }
+      this.paintNav(w);
       if (w.state.url) setTimeout(() => this.navigate(w, w.state.url, true), 60);
     },
     status(w, text) {
       w.both("[data-b-status]", (n) => { n.textContent = text; });
+    },
+    /** Подсветка/блокировка кнопок «Назад/Вперёд» по состоянию истории */
+    paintNav(w) {
+      const back = this.canBack(w);
+      const fwd = this.canForward(w);
+      w.both("[data-b-back]", (n) => { n.classList.toggle("dim", !back); n.setAttribute("aria-disabled", back ? "false" : "true"); });
+      w.both("[data-b-fwd]", (n) => { n.classList.toggle("dim", !fwd); n.setAttribute("aria-disabled", fwd ? "false" : "true"); });
     },
     normalize(q) {
       const s = String(q || "").trim();
@@ -2878,11 +2888,20 @@ html.desktop .dock{max-width:560px}
       if (/^[\w-]+(\.[\w-]+)+([/?#].*)?$/.test(s)) return "https://" + s;
       return "https://www.bing.com/search?q=" + encodeURIComponent(s);
     },
-    navigate(w, q, silent) {
+    navigate(w, q, silent, histMode) {
       const url = this.normalize(q);
       if (!url) return;
+      // История: отдельный указатель, чтобы «Назад/Вперёд» работали как в браузере
+      const h = w.state.history || (w.state.history = []);
+      if (typeof w.state.hi !== "number") w.state.hi = h.length - 1;
+      if (histMode !== "noPush") {
+        h.length = Math.max(0, w.state.hi + 1);
+        if (h[h.length - 1] !== url) h.push(url);
+        w.state.hi = h.length - 1;
+      }
       w.state.url = url;
       Store.set(W.browser, { url: url });
+      this.paintNav(w);
       const inp = w.q("[data-b-input]");
       if (inp.l) inp.l.value = url;
       this.status(w, "Загрузка…");
@@ -2905,8 +2924,15 @@ html.desktop .dock{max-width:560px}
         this.status(w, "Многие сайты блокируют встраивание — откройте во вкладке");
         if (!silent) HSO.toast.show("Если сайт не открылся — нажмите «В новой вкладке»", "info", 3200);
       }, 4200);
-      w.state.history = w.state.history || [];
-      w.state.history.push(url);
+    },
+
+    canBack(w) {
+      return (w.state.hi || 0) > 0;
+    },
+
+    canForward(w) {
+      const h = w.state.history || [];
+      return (w.state.hi || 0) < h.length - 1;
     },
     openTab(w) {
       const url = w.state.url || "https://www.bing.com";
@@ -2922,6 +2948,7 @@ html.desktop .dock{max-width:560px}
       const html =
         '<video src="' + esc(url) + '" controls playsinline preload="metadata"></video>' +
         '<div class="bstatus" data-b-status>Видео · ' + esc(url.split("/").pop()) + "</div>";
+      const vids = [];
       [view.l, view.r].forEach((n) => {
         if (!n) return;
         n.classList.remove("loading");
@@ -2929,28 +2956,78 @@ html.desktop .dock{max-width:560px}
         const v = n.querySelector("video");
         if (v) {
           v.autoplay = false;
+          vids.push(v);
           v.addEventListener("error", () => {
             n.innerHTML = this.HOME_HTML;
             HSO.toast.show("Видео не загрузилось (CORS/сеть)", "err", 2600);
           });
         }
       });
+      this.syncVideos(vids);
       const inp = w.q("[data-b-input]");
       if (inp.l) inp.l.value = url;
       this.status(w, "Медиаплеер");
     },
+
+    /**
+     * Видео в двух глазах — один плеер: пауза, play и позиция
+     * синхронизируются, иначе линзы показывают разные кадры.
+     */
+    syncVideos(vids) {
+      if (!vids || vids.length < 2) return;
+      let guard = false;
+      vids.forEach((v) => {
+        v.addEventListener("play", () => {
+          if (guard) return;
+          guard = true;
+          vids.forEach((o) => { if (o !== v && o.paused) { const p = o.play(); if (p && p.catch) p.catch(() => {}); } });
+          guard = false;
+        });
+        v.addEventListener("pause", () => {
+          if (guard) return;
+          guard = true;
+          vids.forEach((o) => { if (o !== v && !o.paused) o.pause(); });
+          guard = false;
+        });
+        v.addEventListener("seeked", () => {
+          vids.forEach((o) => { if (o !== v) { try { o.currentTime = v.currentTime; } catch (e) {} } });
+        });
+        v.addEventListener("timeupdate", () => {
+          vids.forEach((o) => {
+            if (o === v) return;
+            if (Math.abs((o.currentTime || 0) - (v.currentTime || 0)) > 0.28) {
+              try { o.currentTime = v.currentTime; } catch (e) {}
+            }
+          });
+        });
+      });
+    },
     back(w) {
       const h = w.state.history || [];
-      h.pop();
-      const prev = h.pop();
-      if (prev) this.navigate(w, prev, true);
-      else this.home(w);
+      if ((w.state.hi || 0) > 0) {
+        w.state.hi -= 1;
+        this.navigate(w, h[w.state.hi], true, "noPush");
+        return;
+      }
+      this.home(w);
+      this.status(w, "Начало истории");
+    },
+
+    forward(w) {
+      const h = w.state.history || [];
+      if ((w.state.hi || 0) < h.length - 1) {
+        w.state.hi += 1;
+        this.navigate(w, h[w.state.hi], true, "noPush");
+        return;
+      }
+      HSO.toast.show("Дальше истории нет", "info", 1200);
     },
     home(w) {
       const view = w.q("[data-b-view]");
       [view.l, view.r].forEach((n) => { if (n) { n.classList.remove("loading"); n.innerHTML = this.HOME_HTML; } });
       this.status(w, "Готово");
       w.state.url = "";
+      this.paintNav(w);
     }
   };
 
@@ -5408,7 +5485,7 @@ html.desktop .dock{max-width:560px}
           } else if (verb === "back") {
             HSO.browser.back(win);
           } else if (verb === "fwd") {
-            HSO.browser.openTab(win);
+            HSO.browser.forward(win);
           } else if (verb === "reload") {
             if (win.state.url) HSO.browser.navigate(win, win.state.url, true);
             else HSO.browser.home(win);

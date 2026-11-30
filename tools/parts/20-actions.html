@@ -74,7 +74,7 @@
           } else if (verb === "back") {
             HSO.browser.back(win);
           } else if (verb === "fwd") {
-            HSO.browser.openTab(win);
+            HSO.browser.forward(win);
           } else if (verb === "reload") {
             if (win.state.url) HSO.browser.navigate(win, win.state.url, true);
             else HSO.browser.home(win);
