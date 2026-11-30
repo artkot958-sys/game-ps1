@@ -249,6 +249,22 @@
 
   HSO.util = { $, $$, clamp, lerp, damp, now, deg, uid, el, esc, Store, safeJSON, SVG, raf, isNum };
   HSO.toast = Toast;
-  HSO.const = { IS_TOUCH, IS_ANDROID, IS_FILE, IS_SECURE, STORE_KEYS, DEFAULT_LAYOUT };
+  /* Слабый ли GPU / телефон: определяем сразу, до инициализации сцены.
+     От этого зависит, включать ли тяжёлые слои (blur, частицы, 2× канвасы). */
+  const LOW_GPU = (() => {
+    try {
+      if (!IS_TOUCH) return false;
+      const cores = navigator.hardwareConcurrency || 8;
+      const mem = navigator.deviceMemory || 4;
+      if (cores <= 4 || mem <= 2) return true;
+      const gl = document.createElement("canvas").getContext("webgl");
+      const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
+      const rend = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
+      if (/Mali-4|Adreno \(TM\) 3|Adreno 30[0-9]|PowerVR SGX|Mali-T7/i.test(rend)) return true;
+      return false;
+    } catch (e) { return false; }
+  })();
+
+  HSO.const = { IS_TOUCH, IS_ANDROID, IS_FILE, IS_SECURE, LOW_GPU, STORE_KEYS, DEFAULT_LAYOUT };
 })();
 </script>

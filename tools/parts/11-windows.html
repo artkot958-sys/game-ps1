@@ -23,8 +23,12 @@
       const eye = Eyes.left;
       if (!eye) return;
       const r = eye.getBoundingClientRect();
-      this.eyeW = r.width || 1;
-      this.eyeH = r.height || 1;
+      // До первой раскладки getBoundingClientRect может вернуть 0 —
+      // тогда окна получались микроскопическими (24×24) и «не запускались».
+      const vw = window.innerWidth || 800;
+      const vh = window.innerHeight || 450;
+      this.eyeW = r.width > 40 ? r.width : Math.round(vw / 2);
+      this.eyeH = r.height > 40 ? r.height : vh;
       S.eyeW = this.eyeW;
       S.eyeH = this.eyeH;
       document.documentElement.style.setProperty("--eye-w", (this.eyeW / window.innerWidth) * 100 + "%");
@@ -32,9 +36,11 @@
     },
     /** Базовый размер окна */
     baseSize(expanded) {
-      const w = clamp(this.eyeW * (expanded ? 0.72 : 0.58), 240, 980);
+      // Минимум 72% ширины глаза: на телефоне глаз ~200-300 px, и при
+      // прежних 240-980 px окно выходило за край или схлопывалось.
+      const w = clamp(this.eyeW * (expanded ? 0.88 : 0.74), this.eyeW * 0.6, 980);
       let h = w * 0.78;
-      const maxH = this.eyeH * (expanded ? 0.78 : 0.66);
+      const maxH = this.eyeH * (expanded ? 0.80 : 0.70);
       if (h > maxH) h = maxH;
       return { w: Math.round(w), h: Math.round(h) };
     },
@@ -222,18 +228,34 @@
       this.applySize();
       const cls = this.focused ? "win alive focused" : "win alive";
       const hot = HSO.pointer && HSO.pointer.hoverWin === this.id;
+      // Округляем до 0.25 px / 0.25° — глазу незаметно, а строку можно
+      // сравнить и не писать в DOM, если ничего не изменилось.
+      const rx = (v) => Math.round(v * 4) / 4;
       const tf =
-        "translate3d(" + this.x.toFixed(2) + "px," + this.y.toFixed(2) + "px," + this.z.toFixed(2) + "px) " +
-        "rotateY(" + this.ry.toFixed(2) + "deg) rotateX(" + this.rx.toFixed(2) + "deg) " +
-        "scale(" + this.scale.toFixed(4) + ")";
-      const op = this.opacity.toFixed(3);
+        "translate3d(" + rx(this.x) + "px," + rx(this.y) + "px," + rx(this.z) + "px) " +
+        "rotateY(" + rx(this.ry) + "deg) rotateX(" + rx(this.rx) + "deg) " +
+        "scale(" + (Math.round(this.scale * 1000) / 1000) + ")";
+      const op = this.opacity.toFixed(2);
+      // Классы переключаем только при изменении (classList.toggle дёргает
+      // пересчёт стилей даже когда значение то же).
+      const sig = this.focused + "|" + (!!hot) + "|" + this.dragging;
+      const changedPos = tf !== this._lastTf || op !== this._lastOp;
+      const changedCls = sig !== this._lastSig;
+      if (!changedPos && !changedCls) return;
+      this._lastTf = tf;
+      this._lastOp = op;
+      this._lastSig = sig;
       [this.leftNode, this.rightNode].forEach((n) => {
         if (!n) return;
-        n.style.transform = tf;
-        n.style.opacity = op;
-        n.classList.toggle("focused", this.focused);
-        n.classList.toggle("hovered", !!hot);
-        n.classList.toggle("dragging", this.dragging);
+        if (changedPos) {
+          n.style.transform = tf;
+          n.style.opacity = op;
+        }
+        if (changedCls) {
+          n.classList.toggle("focused", this.focused);
+          n.classList.toggle("hovered", !!hot);
+          n.classList.toggle("dragging", this.dragging);
+        }
       });
       if (this.app && this.app.tick) this.app.tick(this, d);
     }
@@ -279,6 +301,9 @@
       this.focus(id, true);
       this.relayout(true);
       S.activeWindow = id;
+      // Первое окно всегда показываем сразу — ждать анимации из дока
+      // на медленном устройстве бессмысленно и выглядит как «не запустилось».
+      w.x = w.tx; w.y = w.ty; w.z = w.tz;
       this.updateDock();
       if (HSO.appRegistry && HSO.appRegistry[id]) {
         try {

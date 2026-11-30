@@ -89,9 +89,16 @@
      ====================================================================== */
   let last = performance.now();
   let fpsAcc = 0, fpsFrames = 0, fpsLast = performance.now();
+  let lowStreak = 0;
+
+  document.addEventListener("visibilitychange", () => {
+    // Пока вкладка/приложение скрыто — не крутим цикл вхолостую
+    last = performance.now();
+  });
 
   function loop(t) {
     requestAnimationFrame(loop);
+    if (document.hidden) return;
     const dt = clamp((t - last) / 1000, 0.001, 0.1);
     last = t;
 
@@ -101,6 +108,15 @@
       S.fps = Math.round((fpsFrames * 1000) / (t - fpsLast));
       fpsFrames = 0;
       fpsLast = t;
+      // Аварийный режим: если стабильно ниже 20 к/с — выключаем тяжёлые слои
+      if (S.started) {
+        const low = S.fps > 0 && S.fps < 20;
+        lowStreak = low ? lowStreak + 1 : 0;
+        if (lowStreak >= 4 && !document.documentElement.classList.contains("perf-low")) {
+          document.documentElement.classList.add("perf-low");
+          if (HSO.toast) HSO.toast.show("Включён режим производительности", "info", 1800);
+        }
+      }
       HSO.eyes.both("[data-fps]").forEach((n) => { n.textContent = S.fps + " fps"; });
       HSO.eyes.both("[data-trk]").forEach((n) => { n.textContent = S.trackingFps + " trk"; });
     }
@@ -142,13 +158,9 @@
       try {
         if (HSO.camera.isInApp()) document.documentElement.classList.add("in-app");
         if (!HSO.const.IS_TOUCH) document.documentElement.classList.add("desktop");
-        const gl = document.createElement("canvas").getContext("webgl");
-        const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
-        const rend = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "";
-        const weak = /Mali-4|Adreno \(TM\) 3|Adreno 30[0-9]|PowerVR SGX|Mali-T7/i.test(String(rend));
-        const cores = navigator.hardwareConcurrency || 8;
-        // Не упрощаем графику на флагманах (8+ ядер) — только на слабых GPU
-        if (weak || cores <= 4) document.documentElement.classList.add("low-gpu");
+        if (HSO.const.LOW_GPU) document.documentElement.classList.add("low-gpu");
+        // Телефонный профиль (без blur-а): включаем всегда, где есть тач
+        if (HSO.const.IS_TOUCH) document.documentElement.classList.add("touch");
       } catch (e) {}
       HSO.eyes.init();
       HSO.camera.init();
@@ -284,6 +296,11 @@
       });
       const exitVr = document.getElementById("btnExitVr");
       if (exitVr) exitVr.addEventListener("click", () => UI.exitVr());
+      const perfBtn = document.getElementById("btnPerf");
+      if (perfBtn) perfBtn.addEventListener("click", () => {
+        HSO.dock.togglePerf();
+        UI.closeModal();
+      });
       const calibMarks = document.getElementById("btnCalibMarks");
       if (calibMarks) calibMarks.addEventListener("click", () => UI.toggleCalib());
 
@@ -445,6 +462,8 @@
     window.hsoMode = (m) => HSO.scene.setMode(m);
     window.hsoReset = () => HSO.sensors.reset();
     window.hsoMockHand = (on) => on ? HSO.handsLib.mockStart() : HSO.handsLib.mockStop();
+    // Быстрый режим качества из консоли/по кнопке
+    window.hsoPerf = () => HSO.dock.togglePerf();
 
     // Возврат в приложение — мягкая автоцентровка (чтобы окна не «уехали»)
     document.addEventListener("visibilitychange", () => {

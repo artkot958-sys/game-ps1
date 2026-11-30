@@ -146,13 +146,16 @@
       if (dyaw < -180) dyaw += 360;
       let dp = c.pitch - this.base.pitch;
       let dr = c.roll - this.base.roll;
-      // Плавность
-      sens.yaw = damp(sens.yaw, dyaw, 13, dt);
-      sens.pitch = damp(sens.pitch, dp, 13, dt);
-      sens.roll = damp(sens.roll, dr, 11, dt);
-      sens.yawS = damp(sens.yawS, clamp(dyaw, -40, 40), 9, dt);
-      sens.pitchS = damp(sens.pitchS, clamp(dp, -35, 35), 9, dt);
-      sens.rollS = damp(sens.rollS, clamp(dr, -30, 30), 8, dt);
+      // Сглаживание с мёртвой зоной: мелкий шум датчика (дрожание руки,
+      // дешёвый гироскоп) не должно превращаться в тряску окон.
+      const dead = 0.35;
+      const dz = (v) => (Math.abs(v) < dead ? 0 : v - Math.sign(v) * dead);
+      sens.yaw = damp(sens.yaw, dz(dyaw), 6.5, dt);
+      sens.pitch = damp(sens.pitch, dz(dp), 6.5, dt);
+      sens.roll = damp(sens.roll, dz(dr), 5, dt);
+      sens.yawS = damp(sens.yawS, clamp(dz(dyaw) * 0.85, -30, 30), 4.5, dt);
+      sens.pitchS = damp(sens.pitchS, clamp(dz(dp) * 0.85, -26, 26), 4.5, dt);
+      sens.rollS = damp(sens.rollS, clamp(dz(dr) * 0.8, -20, 20), 4, dt);
     },
 
     /** Авто-центровка при возврате в приложение (экран разблокирован и т.п.) */
@@ -215,15 +218,22 @@
 
       // Окна: панель «закреплена» в комнате — смещаем мир против поворота головы.
       // Коэффициент < 1 даёт мягкий параллакс (комфорт для глаз).
-      const kYaw = -1.0;
-      const kPitch = 0.55;
-      const kRoll = -0.16;
+      const kYaw = -0.72;
+      const kPitch = 0.34;
+      const kRoll = -0.10;
       const wTf = "rotateY(" + (yaw * kYaw).toFixed(2) + "deg) " +
                    "rotateX(" + (pitch * kPitch).toFixed(2) + "deg) " +
                    "rotateZ(" + (roll * kRoll).toFixed(2) + "deg)";
-      for (let i = 0; i < this.worlds.length; i++) {
-        this.worlds[i].style.transform = wTf;
+      // Пишем transform только при реальном изменении: иначе браузер
+      // каждый кадр пересобирает 3D-слой с окнами (и это даёт «тряску»).
+      if (wTf !== this._wTf) {
+        this._wTf = wTf;
+        for (let i = 0; i < this.worlds.length; i++) {
+          this.worlds[i].style.transform = wTf;
+        }
       }
+      // Остальные слои (купол, звёзды, горы) пишем только при изменении —
+      // иначе каждый кадр перестраивается весь композитный слой глаза.
       // Пол: ближняя плоскость смещается против поворота головы и «убегает»
       // под ноги — так сетка читается как настоящий пол комнаты.
       const pdx = clamp(-yaw * 1.6, -70, 70);
@@ -237,15 +247,29 @@
       const dTf = "translate(-50%,-50%) rotate(" + (roll * 0.10).toFixed(2) + "deg) " +
                   "translateX(" + (yaw * 3.2).toFixed(2) + "px) " +
                   "translateY(" + (pitch * 2.6).toFixed(2) + "px)";
-      for (let i = 0; i < this.domes.length; i++) this.domes[i].style.transform = dTf;
+      if (dTf !== this._dTf) {
+        this._dTf = dTf;
+        for (let i = 0; i < this.domes.length; i++) this.domes[i].style.transform = dTf;
+      }
       const sTf = "translateX(" + (yaw * 2.4).toFixed(2) + "px) translateY(" + (pitch * 1.8).toFixed(2) + "px) rotate(" + (roll * 0.06).toFixed(2) + "deg)";
-      for (let i = 0; i < this.stars.length; i++) this.stars[i].style.transform = sTf;
+      if (sTf !== this._sTf) {
+        this._sTf = sTf;
+        for (let i = 0; i < this.stars.length; i++) this.stars[i].style.transform = sTf;
+      }
       const mTf = "translateX(" + (yaw * 1.7).toFixed(2) + "px) translateY(" + (pitch * 1.1).toFixed(2) + "px)";
-      for (let i = 0; i < this.mtns.length; i++) this.mtns[i].style.transform = mTf;
-      for (let i = 0; i < this.mtns2.length; i++) this.mtns2[i].style.transform = mTf;
-      // Passthrough слегка смещается — эффект окна в реальность
-      const pTf = "scale(1.34) translateX(" + (yaw * 0.9).toFixed(2) + "px) translateY(" + (pitch * 0.7).toFixed(2) + "px)";
-      for (let i = 0; i < this.passthroughs.length; i++) this.passthroughs[i].style.transform = pTf;
+      if (mTf !== this._mTf) {
+        this._mTf = mTf;
+        for (let i = 0; i < this.mtns.length; i++) this.mtns[i].style.transform = mTf;
+        for (let i = 0; i < this.mtns2.length; i++) this.mtns2[i].style.transform = mTf;
+      }
+      // Passthrough: только лёгкий сдвиг (не больше 2% экрана).
+      // Раньше здесь стоял scale(1.34) — именно он и давал «приближение» на камере.
+      const pTf = "translate3d(" + clamp(yaw * 1.6, -40, 40).toFixed(2) + "px," +
+                  clamp(pitch * 1.1, -26, 26).toFixed(2) + "px,0)";
+      if (pTf !== this._ptfCam) {
+        this._ptfCam = pTf;
+        for (let i = 0; i < this.passthroughs.length; i++) this.passthroughs[i].style.transform = pTf;
+      }
     }
   };
 

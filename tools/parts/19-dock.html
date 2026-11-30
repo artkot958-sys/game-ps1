@@ -77,6 +77,15 @@
       }, 60000);
     },
 
+    /** Переключить «экономный» режим вручную (для дешёвых телефонов) */
+    togglePerf() {
+      const root = document.documentElement;
+      const on = root.classList.toggle("perf-low");
+      HSO.toast.show(on ? "Режим производительности: эффекты выключены"
+                        : "Режим производительности выключен", "info", 1800);
+      return on;
+    },
+
     paintBattery() {
       const b = this.battery;
       const pct = b.level == null ? null : Math.round(b.level * 100);

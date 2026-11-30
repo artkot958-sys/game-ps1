@@ -6,10 +6,20 @@
 /* --- 3.1 Passthrough (живая камера) --- */
 .passthrough{
   position:absolute;inset:0;z-index:0;overflow:hidden;
-  transform:scale(1.34);transform-origin:50% 50%;
+  /* Без масштабирования: 1.0 — «как глаза видят». Раздутие до 1.34 и давало
+     ощущение зума; параллакс теперь только сдвиг на пару процентов. */
+  transform:translate3d(0,0,0);transform-origin:50% 50%;
   transition:transform .5s var(--ease-out),filter .5s var(--ease);
   will-change:transform;
   background:#0a0d14;
+}
+/* Канвас passthrough раньше вообще не имел размеров — жил 640×360 в углу */
+.passthrough .ptc{
+  position:absolute;inset:0;
+  width:100%!important;height:100%!important;
+  object-fit:cover;
+  display:block;
+  filter:saturate(1.02) contrast(1.03);
 }
 .passthrough video{
   position:absolute;top:50%;left:50%;

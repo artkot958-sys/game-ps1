@@ -89,7 +89,60 @@
    ========================================================================== */
 html.in-app .btn-download{display:none}
 html.in-app .start-card{max-width:430px}
+/* ---------- Телефон/Cardboard: выключаем самое дорогое ----------
+   backdrop-filter размывает фон под каждым окном, и это считается ДЛЯ КАЖДОГО
+   ГЛАЗА. Два окна + док + HUD × 2 линзы = главная причина 8 к/с на телефоне.
+   Заменяем размытие на плотный полупрозрачный градиент: вид почти тот же,
+   стоимость — нулевая. */
+html.touch .win-shell{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:linear-gradient(180deg,rgba(28,36,52,.93) 0%,rgba(14,19,29,.95) 42%,rgba(10,14,22,.97) 100%);
+}
+html.touch .dock-inner{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:linear-gradient(180deg,rgba(38,48,66,.95),rgba(11,15,24,.98));
+}
+html.touch .hud-chip,html.touch .win-tools,html.touch .toast{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+html.touch .hud-chip{background:rgba(6,10,18,.78)}
+html.touch .nebula,html.touch .embers{display:none}
+html.touch .floor-grid .plane{animation:none}
+html.touch .stars .st{animation:none;opacity:.5}
+html.touch .eye-grain{display:none}
+html.touch .passthrough .ptc{filter:none}
+html.touch .sky-dome::after{display:none}
+html.touch .win-glow{display:none}
+html.touch .horizon-glow{filter:blur(6px)}
+
+/* Аварийный режим: включается сам, если fps дважды подряд < 20 */
+html.perf-low .stars,html.perf-low .nebula,html.perf-low .embers,
+html.perf-low .mountains,html.perf-low .floor-grid,html.perf-low .eye-fx{display:none}
+html.perf-low .virtual-env{background:linear-gradient(180deg,#05070f,#0a1430)}
+html.perf-low .win,html.perf-low .win *{box-shadow:none!important}
+html.perf-low .win-shell{background:rgba(14,19,29,.96)}
+html.perf-low .dock-inner{background:rgba(12,17,26,.97)}
+html.perf-low .passthrough-tint{background:linear-gradient(180deg,rgba(4,8,18,.30),rgba(4,8,18,.42))}
+
+/* ---------- Производительность (телефон / Cardboard) ----------
+   На телефоне стерео удваивает всю вёрстку, поэтому тяжёлые эффекты
+   (blur, частицы, анимации на 92 звёздах) режем сразу, а не «если слабый GPU». */
 html.low-gpu .eye-grain{display:none}
+html.low-gpu .embers,
+html.low-gpu .nebula,
+html.low-gpu .stars .st{animation:none}
+html.low-gpu .floor-grid .plane{animation-duration:6s}
+html.low-gpu .eye-fx{background:radial-gradient(120% 95% at 50% 45%,transparent 46%,rgba(0,0,0,.34) 100%)}
+/* Окна и док: без backdrop-filter там, где он стоит дороже всего */
+html.low-gpu .win-shell{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:linear-gradient(180deg,rgba(26,34,50,.94) 0%,rgba(12,17,26,.96) 100%)}
+html.low-gpu .dock-inner{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:linear-gradient(180deg,rgba(36,46,64,.94),rgba(10,14,22,.97))}
+html.low-gpu .hud-chip{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:rgba(6,10,18,.72)}
+html.low-gpu .passthrough .ptc{filter:none}
+/* Картонный режим: док и HUD не должны дрожать от субпикселя */
+html.low-gpu .win,html.low-gpu .dock,html.low-gpu .hud-chip{will-change:auto}
 html.low-gpu .nebula{filter:blur(26px)}
 html.low-gpu .win-shell,
 html.low-gpu .dock-inner,

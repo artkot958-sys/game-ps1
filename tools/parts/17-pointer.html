@@ -45,7 +45,24 @@
       // поэтому событие приходит ровно один раз и не дублирует действие.
       this.eyes = [HSO.eyes.left, HSO.eyes.right].filter(Boolean);
       this.eyes.forEach((eye) => {
-        eye.addEventListener("pointerdown", this.onPointerDown.bind(this), { passive: false });
+        eye.addEventListener("pointerdown", (e) => {
+        this.onPointerDown(e);
+        // длинное касание по пустому месту — вернуть окна в кадр
+        clearTimeout(this._lpT);
+        this._lpT = setTimeout(() => this.onLongPress(e), 700);
+        if (this._lpUp) {
+          window.removeEventListener("pointerup", this._lpUp);
+          window.removeEventListener("pointercancel", this._lpUp);
+        }
+        this._lpUp = () => {
+          clearTimeout(this._lpT);
+          window.removeEventListener("pointerup", this._lpUp);
+          window.removeEventListener("pointercancel", this._lpUp);
+          this._lpUp = null;
+        };
+        window.addEventListener("pointerup", this._lpUp, { once: true });
+        window.addEventListener("pointercancel", this._lpUp, { once: true });
+      }, { passive: false });
         eye.addEventListener("dblclick", this.onDoubleClick.bind(this), false);
         eye.addEventListener("pointermove", this.onPointerMove.bind(this), { passive: true });
         eye.addEventListener("pointerup", this.onPointerUp.bind(this), { passive: true });
@@ -367,6 +384,29 @@
       if (nearDock || !HSO.pointer.hoverEl) {
         HSO.sensors.reset();
       }
+    },
+
+    /**
+     * Долгое касание (700 мс) по пустому месту сцены — «спасательный круг»:
+     * возвращает все окна в кадр. Нужен, когда из-за сбоя раскладки окна
+     * уехали за экран и до интерфейса не добраться.
+     */
+    onLongPress(e) {
+      if (!S.started) return;
+      const t = e.target;
+      if (t && t.closest && t.closest(".win,.dock,.vkb,[data-vkb],button,input,a")) return;
+      HSO.layout.recalc();
+      HSO.wm.wins.forEach((w) => {
+        if (!w || w.closing) return;
+        w.free = false; w.minimized = false; w.userRy = 0; w.tz = 0;
+        w.targetOpacity = 1; w.targetScale = 1;
+        if (w.leftNode) w.leftNode.classList.remove("minimized");
+        if (w.rightNode) w.rightNode.classList.remove("minimized");
+        w.x = w.tx; w.y = w.ty; w.z = w.tz;
+      });
+      HSO.wm.relayout(false);
+      if (HSO.dock) HSO.dock.refreshBadges();
+      HSO.toast.show("Окна возвращены в кадр", "ok", 1800);
     },
 
     onGlobalKey(e) {

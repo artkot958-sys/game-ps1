@@ -153,10 +153,20 @@ img,svg,video,canvas{display:block}
 /* --- 3.1 Passthrough (живая камера) --- */
 .passthrough{
   position:absolute;inset:0;z-index:0;overflow:hidden;
-  transform:scale(1.34);transform-origin:50% 50%;
+  /* Без масштабирования: 1.0 — «как глаза видят». Раздутие до 1.34 и давало
+     ощущение зума; параллакс теперь только сдвиг на пару процентов. */
+  transform:translate3d(0,0,0);transform-origin:50% 50%;
   transition:transform .5s var(--ease-out),filter .5s var(--ease);
   will-change:transform;
   background:#0a0d14;
+}
+/* Канвас passthrough раньше вообще не имел размеров — жил 640×360 в углу */
+.passthrough .ptc{
+  position:absolute;inset:0;
+  width:100%!important;height:100%!important;
+  object-fit:cover;
+  display:block;
+  filter:saturate(1.02) contrast(1.03);
 }
 .passthrough video{
   position:absolute;top:50%;left:50%;
@@ -325,7 +335,13 @@ img,svg,video,canvas{display:block}
   width:0;height:0;
   transform-style:preserve-3d;
   will-change:transform;
+  /* Страховка: даже если transform не задан, окна внутри видны */
+  transform:rotateY(0deg);
 }
+/* На телефоне 3D-слой окон — самое дорогое место. Оставляем preserve-3d
+   только для самих окон, а мир двигаем 2D-сдвигом + поворотом. */
+html.touch .space3d{perspective:900px}
+html.touch .win{will-change:transform;backface-visibility:hidden}
 
 /* --- 4.1 Окно --- */
 .win{
@@ -1427,7 +1443,60 @@ html.calib-off .eye-calib{display:none}
    ========================================================================== */
 html.in-app .btn-download{display:none}
 html.in-app .start-card{max-width:430px}
+/* ---------- Телефон/Cardboard: выключаем самое дорогое ----------
+   backdrop-filter размывает фон под каждым окном, и это считается ДЛЯ КАЖДОГО
+   ГЛАЗА. Два окна + док + HUD × 2 линзы = главная причина 8 к/с на телефоне.
+   Заменяем размытие на плотный полупрозрачный градиент: вид почти тот же,
+   стоимость — нулевая. */
+html.touch .win-shell{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:linear-gradient(180deg,rgba(28,36,52,.93) 0%,rgba(14,19,29,.95) 42%,rgba(10,14,22,.97) 100%);
+}
+html.touch .dock-inner{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:linear-gradient(180deg,rgba(38,48,66,.95),rgba(11,15,24,.98));
+}
+html.touch .hud-chip,html.touch .win-tools,html.touch .toast{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+html.touch .hud-chip{background:rgba(6,10,18,.78)}
+html.touch .nebula,html.touch .embers{display:none}
+html.touch .floor-grid .plane{animation:none}
+html.touch .stars .st{animation:none;opacity:.5}
+html.touch .eye-grain{display:none}
+html.touch .passthrough .ptc{filter:none}
+html.touch .sky-dome::after{display:none}
+html.touch .win-glow{display:none}
+html.touch .horizon-glow{filter:blur(6px)}
+
+/* Аварийный режим: включается сам, если fps дважды подряд < 20 */
+html.perf-low .stars,html.perf-low .nebula,html.perf-low .embers,
+html.perf-low .mountains,html.perf-low .floor-grid,html.perf-low .eye-fx{display:none}
+html.perf-low .virtual-env{background:linear-gradient(180deg,#05070f,#0a1430)}
+html.perf-low .win,html.perf-low .win *{box-shadow:none!important}
+html.perf-low .win-shell{background:rgba(14,19,29,.96)}
+html.perf-low .dock-inner{background:rgba(12,17,26,.97)}
+html.perf-low .passthrough-tint{background:linear-gradient(180deg,rgba(4,8,18,.30),rgba(4,8,18,.42))}
+
+/* ---------- Производительность (телефон / Cardboard) ----------
+   На телефоне стерео удваивает всю вёрстку, поэтому тяжёлые эффекты
+   (blur, частицы, анимации на 92 звёздах) режем сразу, а не «если слабый GPU». */
 html.low-gpu .eye-grain{display:none}
+html.low-gpu .embers,
+html.low-gpu .nebula,
+html.low-gpu .stars .st{animation:none}
+html.low-gpu .floor-grid .plane{animation-duration:6s}
+html.low-gpu .eye-fx{background:radial-gradient(120% 95% at 50% 45%,transparent 46%,rgba(0,0,0,.34) 100%)}
+/* Окна и док: без backdrop-filter там, где он стоит дороже всего */
+html.low-gpu .win-shell{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:linear-gradient(180deg,rgba(26,34,50,.94) 0%,rgba(12,17,26,.96) 100%)}
+html.low-gpu .dock-inner{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:linear-gradient(180deg,rgba(36,46,64,.94),rgba(10,14,22,.97))}
+html.low-gpu .hud-chip{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:rgba(6,10,18,.72)}
+html.low-gpu .passthrough .ptc{filter:none}
+/* Картонный режим: док и HUD не должны дрожать от субпикселя */
+html.low-gpu .win,html.low-gpu .dock,html.low-gpu .hud-chip{will-change:auto}
 html.low-gpu .nebula{filter:blur(26px)}
 html.low-gpu .win-shell,
 html.low-gpu .dock-inner,
@@ -1801,6 +1870,7 @@ html.desktop .dock{max-width:560px}
 
     <div class="sheet-actions">
       <button class="nbtn" id="btnCalib" type="button">Калибровка взгляда</button>
+      <button class="nbtn" id="btnPerf" type="button">Режим производительности</button>
       <button class="nbtn primary" id="btnHelpClose" type="button">Понятно</button>
     </div>
     <div style="display:flex;gap:8px;margin-top:8px">
@@ -2076,7 +2146,23 @@ html.desktop .dock{max-width:560px}
 
   HSO.util = { $, $$, clamp, lerp, damp, now, deg, uid, el, esc, Store, safeJSON, SVG, raf, isNum };
   HSO.toast = Toast;
-  HSO.const = { IS_TOUCH, IS_ANDROID, IS_FILE, IS_SECURE, STORE_KEYS, DEFAULT_LAYOUT };
+  /* Слабый ли GPU / телефон: определяем сразу, до инициализации сцены.
+     От этого зависит, включать ли тяжёлые слои (blur, частицы, 2× канвасы). */
+  const LOW_GPU = (() => {
+    try {
+      if (!IS_TOUCH) return false;
+      const cores = navigator.hardwareConcurrency || 8;
+      const mem = navigator.deviceMemory || 4;
+      if (cores <= 4 || mem <= 2) return true;
+      const gl = document.createElement("canvas").getContext("webgl");
+      const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
+      const rend = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
+      if (/Mali-4|Adreno \(TM\) 3|Adreno 30[0-9]|PowerVR SGX|Mali-T7/i.test(rend)) return true;
+      return false;
+    } catch (e) { return false; }
+  })();
+
+  HSO.const = { IS_TOUCH, IS_ANDROID, IS_FILE, IS_SECURE, LOW_GPU, STORE_KEYS, DEFAULT_LAYOUT };
 })();
 </script>
 
@@ -2105,8 +2191,12 @@ html.desktop .dock{max-width:560px}
       const eye = Eyes.left;
       if (!eye) return;
       const r = eye.getBoundingClientRect();
-      this.eyeW = r.width || 1;
-      this.eyeH = r.height || 1;
+      // До первой раскладки getBoundingClientRect может вернуть 0 —
+      // тогда окна получались микроскопическими (24×24) и «не запускались».
+      const vw = window.innerWidth || 800;
+      const vh = window.innerHeight || 450;
+      this.eyeW = r.width > 40 ? r.width : Math.round(vw / 2);
+      this.eyeH = r.height > 40 ? r.height : vh;
       S.eyeW = this.eyeW;
       S.eyeH = this.eyeH;
       document.documentElement.style.setProperty("--eye-w", (this.eyeW / window.innerWidth) * 100 + "%");
@@ -2114,9 +2204,11 @@ html.desktop .dock{max-width:560px}
     },
     /** Базовый размер окна */
     baseSize(expanded) {
-      const w = clamp(this.eyeW * (expanded ? 0.72 : 0.58), 240, 980);
+      // Минимум 72% ширины глаза: на телефоне глаз ~200-300 px, и при
+      // прежних 240-980 px окно выходило за край или схлопывалось.
+      const w = clamp(this.eyeW * (expanded ? 0.88 : 0.74), this.eyeW * 0.6, 980);
       let h = w * 0.78;
-      const maxH = this.eyeH * (expanded ? 0.78 : 0.66);
+      const maxH = this.eyeH * (expanded ? 0.80 : 0.70);
       if (h > maxH) h = maxH;
       return { w: Math.round(w), h: Math.round(h) };
     },
@@ -2304,18 +2396,34 @@ html.desktop .dock{max-width:560px}
       this.applySize();
       const cls = this.focused ? "win alive focused" : "win alive";
       const hot = HSO.pointer && HSO.pointer.hoverWin === this.id;
+      // Округляем до 0.25 px / 0.25° — глазу незаметно, а строку можно
+      // сравнить и не писать в DOM, если ничего не изменилось.
+      const rx = (v) => Math.round(v * 4) / 4;
       const tf =
-        "translate3d(" + this.x.toFixed(2) + "px," + this.y.toFixed(2) + "px," + this.z.toFixed(2) + "px) " +
-        "rotateY(" + this.ry.toFixed(2) + "deg) rotateX(" + this.rx.toFixed(2) + "deg) " +
-        "scale(" + this.scale.toFixed(4) + ")";
-      const op = this.opacity.toFixed(3);
+        "translate3d(" + rx(this.x) + "px," + rx(this.y) + "px," + rx(this.z) + "px) " +
+        "rotateY(" + rx(this.ry) + "deg) rotateX(" + rx(this.rx) + "deg) " +
+        "scale(" + (Math.round(this.scale * 1000) / 1000) + ")";
+      const op = this.opacity.toFixed(2);
+      // Классы переключаем только при изменении (classList.toggle дёргает
+      // пересчёт стилей даже когда значение то же).
+      const sig = this.focused + "|" + (!!hot) + "|" + this.dragging;
+      const changedPos = tf !== this._lastTf || op !== this._lastOp;
+      const changedCls = sig !== this._lastSig;
+      if (!changedPos && !changedCls) return;
+      this._lastTf = tf;
+      this._lastOp = op;
+      this._lastSig = sig;
       [this.leftNode, this.rightNode].forEach((n) => {
         if (!n) return;
-        n.style.transform = tf;
-        n.style.opacity = op;
-        n.classList.toggle("focused", this.focused);
-        n.classList.toggle("hovered", !!hot);
-        n.classList.toggle("dragging", this.dragging);
+        if (changedPos) {
+          n.style.transform = tf;
+          n.style.opacity = op;
+        }
+        if (changedCls) {
+          n.classList.toggle("focused", this.focused);
+          n.classList.toggle("hovered", !!hot);
+          n.classList.toggle("dragging", this.dragging);
+        }
       });
       if (this.app && this.app.tick) this.app.tick(this, d);
     }
@@ -2361,6 +2469,9 @@ html.desktop .dock{max-width:560px}
       this.focus(id, true);
       this.relayout(true);
       S.activeWindow = id;
+      // Первое окно всегда показываем сразу — ждать анимации из дока
+      // на медленном устройстве бессмысленно и выглядит как «не запустилось».
+      w.x = w.tx; w.y = w.ty; w.z = w.tz;
       this.updateDock();
       if (HSO.appRegistry && HSO.appRegistry[id]) {
         try {
@@ -3287,13 +3398,16 @@ html.desktop .dock{max-width:560px}
       if (dyaw < -180) dyaw += 360;
       let dp = c.pitch - this.base.pitch;
       let dr = c.roll - this.base.roll;
-      // Плавность
-      sens.yaw = damp(sens.yaw, dyaw, 13, dt);
-      sens.pitch = damp(sens.pitch, dp, 13, dt);
-      sens.roll = damp(sens.roll, dr, 11, dt);
-      sens.yawS = damp(sens.yawS, clamp(dyaw, -40, 40), 9, dt);
-      sens.pitchS = damp(sens.pitchS, clamp(dp, -35, 35), 9, dt);
-      sens.rollS = damp(sens.rollS, clamp(dr, -30, 30), 8, dt);
+      // Сглаживание с мёртвой зоной: мелкий шум датчика (дрожание руки,
+      // дешёвый гироскоп) не должно превращаться в тряску окон.
+      const dead = 0.35;
+      const dz = (v) => (Math.abs(v) < dead ? 0 : v - Math.sign(v) * dead);
+      sens.yaw = damp(sens.yaw, dz(dyaw), 6.5, dt);
+      sens.pitch = damp(sens.pitch, dz(dp), 6.5, dt);
+      sens.roll = damp(sens.roll, dz(dr), 5, dt);
+      sens.yawS = damp(sens.yawS, clamp(dz(dyaw) * 0.85, -30, 30), 4.5, dt);
+      sens.pitchS = damp(sens.pitchS, clamp(dz(dp) * 0.85, -26, 26), 4.5, dt);
+      sens.rollS = damp(sens.rollS, clamp(dz(dr) * 0.8, -20, 20), 4, dt);
     },
 
     /** Авто-центровка при возврате в приложение (экран разблокирован и т.п.) */
@@ -3356,15 +3470,22 @@ html.desktop .dock{max-width:560px}
 
       // Окна: панель «закреплена» в комнате — смещаем мир против поворота головы.
       // Коэффициент < 1 даёт мягкий параллакс (комфорт для глаз).
-      const kYaw = -1.0;
-      const kPitch = 0.55;
-      const kRoll = -0.16;
+      const kYaw = -0.72;
+      const kPitch = 0.34;
+      const kRoll = -0.10;
       const wTf = "rotateY(" + (yaw * kYaw).toFixed(2) + "deg) " +
                    "rotateX(" + (pitch * kPitch).toFixed(2) + "deg) " +
                    "rotateZ(" + (roll * kRoll).toFixed(2) + "deg)";
-      for (let i = 0; i < this.worlds.length; i++) {
-        this.worlds[i].style.transform = wTf;
+      // Пишем transform только при реальном изменении: иначе браузер
+      // каждый кадр пересобирает 3D-слой с окнами (и это даёт «тряску»).
+      if (wTf !== this._wTf) {
+        this._wTf = wTf;
+        for (let i = 0; i < this.worlds.length; i++) {
+          this.worlds[i].style.transform = wTf;
+        }
       }
+      // Остальные слои (купол, звёзды, горы) пишем только при изменении —
+      // иначе каждый кадр перестраивается весь композитный слой глаза.
       // Пол: ближняя плоскость смещается против поворота головы и «убегает»
       // под ноги — так сетка читается как настоящий пол комнаты.
       const pdx = clamp(-yaw * 1.6, -70, 70);
@@ -3378,15 +3499,29 @@ html.desktop .dock{max-width:560px}
       const dTf = "translate(-50%,-50%) rotate(" + (roll * 0.10).toFixed(2) + "deg) " +
                   "translateX(" + (yaw * 3.2).toFixed(2) + "px) " +
                   "translateY(" + (pitch * 2.6).toFixed(2) + "px)";
-      for (let i = 0; i < this.domes.length; i++) this.domes[i].style.transform = dTf;
+      if (dTf !== this._dTf) {
+        this._dTf = dTf;
+        for (let i = 0; i < this.domes.length; i++) this.domes[i].style.transform = dTf;
+      }
       const sTf = "translateX(" + (yaw * 2.4).toFixed(2) + "px) translateY(" + (pitch * 1.8).toFixed(2) + "px) rotate(" + (roll * 0.06).toFixed(2) + "deg)";
-      for (let i = 0; i < this.stars.length; i++) this.stars[i].style.transform = sTf;
+      if (sTf !== this._sTf) {
+        this._sTf = sTf;
+        for (let i = 0; i < this.stars.length; i++) this.stars[i].style.transform = sTf;
+      }
       const mTf = "translateX(" + (yaw * 1.7).toFixed(2) + "px) translateY(" + (pitch * 1.1).toFixed(2) + "px)";
-      for (let i = 0; i < this.mtns.length; i++) this.mtns[i].style.transform = mTf;
-      for (let i = 0; i < this.mtns2.length; i++) this.mtns2[i].style.transform = mTf;
-      // Passthrough слегка смещается — эффект окна в реальность
-      const pTf = "scale(1.34) translateX(" + (yaw * 0.9).toFixed(2) + "px) translateY(" + (pitch * 0.7).toFixed(2) + "px)";
-      for (let i = 0; i < this.passthroughs.length; i++) this.passthroughs[i].style.transform = pTf;
+      if (mTf !== this._mTf) {
+        this._mTf = mTf;
+        for (let i = 0; i < this.mtns.length; i++) this.mtns[i].style.transform = mTf;
+        for (let i = 0; i < this.mtns2.length; i++) this.mtns2[i].style.transform = mTf;
+      }
+      // Passthrough: только лёгкий сдвиг (не больше 2% экрана).
+      // Раньше здесь стоял scale(1.34) — именно он и давал «приближение» на камере.
+      const pTf = "translate3d(" + clamp(yaw * 1.6, -40, 40).toFixed(2) + "px," +
+                  clamp(pitch * 1.1, -26, 26).toFixed(2) + "px,0)";
+      if (pTf !== this._ptfCam) {
+        this._ptfCam = pTf;
+        for (let i = 0; i < this.passthroughs.length; i++) this.passthroughs[i].style.transform = pTf;
+      }
     }
   };
 
@@ -3433,10 +3568,12 @@ html.desktop .dock{max-width:560px}
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.max(320, Math.round(r.width * dpr));
       const h = Math.max(180, Math.round(r.height * dpr));
-      // Ограничиваем для производительности
-      const scale = Math.min(1, 1280 / w);
-      this.W = Math.round(w * scale);
-      this.H = Math.round(h * scale);
+      // Камера идёт фоном: 640×360 на глаз достаточно. Два канваса по
+      // 1280×720 давали просадку до 8 к/с на телефоне — режем по площади.
+      const maxW = HSO.const && HSO.const.LOW_GPU ? 480 : 720;
+      const scale = Math.min(1, maxW / w);
+      this.W = Math.round(w * scale) & ~1;
+      this.H = Math.round(h * scale) & ~1;
       this.canvases.forEach((c) => {
         if (!c) return;
         c.width = this.W;
@@ -3541,6 +3678,15 @@ html.desktop .dock{max-width:560px}
       if (!this.running || !this.video) return;
       const v = this.video;
       if (!v.videoWidth || v.readyState < 2) return;
+      // Камера обычно даёт 30 к/с — чаще рисовать смысла нет, а CPU ест.
+      const t = performance.now();
+      if (t - (this._lastDraw || 0) < 33) return;
+      if (!v.requestVideoFrameCallback && v.readyState >= 2) {
+        // без rVFC ориентируемся на время
+        if (v.currentTime === this._lastTime) return;
+        this._lastTime = v.currentTime;
+      }
+      this._lastDraw = t;
       const cw = this.W, ch = this.H;
       const vw = v.videoWidth, vh = v.videoHeight;
       const scale = Math.max(cw / vw, ch / vh);
@@ -3703,7 +3849,8 @@ html.desktop .dock{max-width:560px}
         const v = HSO.camera.video;
         const t = performance.now();
         // ~20 к/с достаточно для трекинга и экономит батарею
-        if (!busy && v && v.readyState >= 2 && (t - this.lastResult) > 45) {
+        // ~18 к/с: трекингу хватает, а WebView не захлёбывается
+        if (!busy && v && v.readyState >= 2 && (t - this.lastResult) > 55) {
           busy = true;
           this.lastResult = t;
           Promise.resolve(this.hands.send({ image: v }))
@@ -3911,19 +4058,28 @@ html.desktop .dock{max-width:560px}
     drawLaser(lms, g) {
       const canvases = this.laserCanvases || (this.laserCanvases = HSO.eyes.both("[data-laser]"));
       if (!canvases.length) return;
+      // Геометрию меряем раз в кадр, а не на канвас: clientWidth/Height
+      // вызывают пересчёт раскладки — на двух глазах это дорого.
       const cw = canvases[0].clientWidth || 400;
       const ch = canvases[0].clientHeight || 300;
-      canvases.forEach((cv) => {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
-        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-        const ctx = cv.getContext("2d");
+      // На телефоне лазер рисуем в 1× (было 2× — вчетверо больше пикселей).
+      const dpr = HSO.const && HSO.const.LOW_GPU ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+      const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
+      if (this._lw !== w || this._lh !== h) {
+        this._lw = w; this._lh = h;
+        canvases.forEach((cv) => { cv.width = w; cv.height = h; });
+        this._lctx = canvases.map((cv) => cv.getContext("2d", { alpha: true, desynchronized: true }));
+      }
+      const ctxs = this._lctx || [];
+      for (let i = 0; i < canvases.length; i++) {
+        const ctx = ctxs[i];
+        if (!ctx) continue;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, w, h);
-        if (!lms) return;
-        ctx.scale(dpr, dpr);
+        if (!lms) continue;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         this.paintLaser(ctx, lms, g, cw, ch);
-      });
+      }
     },
 
     /** Точка проекции landmark на экран (учитывая object-fit: cover) */
@@ -4301,7 +4457,24 @@ html.desktop .dock{max-width:560px}
       // поэтому событие приходит ровно один раз и не дублирует действие.
       this.eyes = [HSO.eyes.left, HSO.eyes.right].filter(Boolean);
       this.eyes.forEach((eye) => {
-        eye.addEventListener("pointerdown", this.onPointerDown.bind(this), { passive: false });
+        eye.addEventListener("pointerdown", (e) => {
+        this.onPointerDown(e);
+        // длинное касание по пустому месту — вернуть окна в кадр
+        clearTimeout(this._lpT);
+        this._lpT = setTimeout(() => this.onLongPress(e), 700);
+        if (this._lpUp) {
+          window.removeEventListener("pointerup", this._lpUp);
+          window.removeEventListener("pointercancel", this._lpUp);
+        }
+        this._lpUp = () => {
+          clearTimeout(this._lpT);
+          window.removeEventListener("pointerup", this._lpUp);
+          window.removeEventListener("pointercancel", this._lpUp);
+          this._lpUp = null;
+        };
+        window.addEventListener("pointerup", this._lpUp, { once: true });
+        window.addEventListener("pointercancel", this._lpUp, { once: true });
+      }, { passive: false });
         eye.addEventListener("dblclick", this.onDoubleClick.bind(this), false);
         eye.addEventListener("pointermove", this.onPointerMove.bind(this), { passive: true });
         eye.addEventListener("pointerup", this.onPointerUp.bind(this), { passive: true });
@@ -4623,6 +4796,29 @@ html.desktop .dock{max-width:560px}
       if (nearDock || !HSO.pointer.hoverEl) {
         HSO.sensors.reset();
       }
+    },
+
+    /**
+     * Долгое касание (700 мс) по пустому месту сцены — «спасательный круг»:
+     * возвращает все окна в кадр. Нужен, когда из-за сбоя раскладки окна
+     * уехали за экран и до интерфейса не добраться.
+     */
+    onLongPress(e) {
+      if (!S.started) return;
+      const t = e.target;
+      if (t && t.closest && t.closest(".win,.dock,.vkb,[data-vkb],button,input,a")) return;
+      HSO.layout.recalc();
+      HSO.wm.wins.forEach((w) => {
+        if (!w || w.closing) return;
+        w.free = false; w.minimized = false; w.userRy = 0; w.tz = 0;
+        w.targetOpacity = 1; w.targetScale = 1;
+        if (w.leftNode) w.leftNode.classList.remove("minimized");
+        if (w.rightNode) w.rightNode.classList.remove("minimized");
+        w.x = w.tx; w.y = w.ty; w.z = w.tz;
+      });
+      HSO.wm.relayout(false);
+      if (HSO.dock) HSO.dock.refreshBadges();
+      HSO.toast.show("Окна возвращены в кадр", "ok", 1800);
     },
 
     onGlobalKey(e) {
@@ -5119,6 +5315,15 @@ html.desktop .dock{max-width:560px}
           }).catch(() => {});
         }
       }, 60000);
+    },
+
+    /** Переключить «экономный» режим вручную (для дешёвых телефонов) */
+    togglePerf() {
+      const root = document.documentElement;
+      const on = root.classList.toggle("perf-low");
+      HSO.toast.show(on ? "Режим производительности: эффекты выключены"
+                        : "Режим производительности выключен", "info", 1800);
+      return on;
     },
 
     paintBattery() {
@@ -5682,9 +5887,16 @@ html.desktop .dock{max-width:560px}
      ====================================================================== */
   let last = performance.now();
   let fpsAcc = 0, fpsFrames = 0, fpsLast = performance.now();
+  let lowStreak = 0;
+
+  document.addEventListener("visibilitychange", () => {
+    // Пока вкладка/приложение скрыто — не крутим цикл вхолостую
+    last = performance.now();
+  });
 
   function loop(t) {
     requestAnimationFrame(loop);
+    if (document.hidden) return;
     const dt = clamp((t - last) / 1000, 0.001, 0.1);
     last = t;
 
@@ -5694,6 +5906,15 @@ html.desktop .dock{max-width:560px}
       S.fps = Math.round((fpsFrames * 1000) / (t - fpsLast));
       fpsFrames = 0;
       fpsLast = t;
+      // Аварийный режим: если стабильно ниже 20 к/с — выключаем тяжёлые слои
+      if (S.started) {
+        const low = S.fps > 0 && S.fps < 20;
+        lowStreak = low ? lowStreak + 1 : 0;
+        if (lowStreak >= 4 && !document.documentElement.classList.contains("perf-low")) {
+          document.documentElement.classList.add("perf-low");
+          if (HSO.toast) HSO.toast.show("Включён режим производительности", "info", 1800);
+        }
+      }
       HSO.eyes.both("[data-fps]").forEach((n) => { n.textContent = S.fps + " fps"; });
       HSO.eyes.both("[data-trk]").forEach((n) => { n.textContent = S.trackingFps + " trk"; });
     }
@@ -5735,13 +5956,9 @@ html.desktop .dock{max-width:560px}
       try {
         if (HSO.camera.isInApp()) document.documentElement.classList.add("in-app");
         if (!HSO.const.IS_TOUCH) document.documentElement.classList.add("desktop");
-        const gl = document.createElement("canvas").getContext("webgl");
-        const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
-        const rend = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "";
-        const weak = /Mali-4|Adreno \(TM\) 3|Adreno 30[0-9]|PowerVR SGX|Mali-T7/i.test(String(rend));
-        const cores = navigator.hardwareConcurrency || 8;
-        // Не упрощаем графику на флагманах (8+ ядер) — только на слабых GPU
-        if (weak || cores <= 4) document.documentElement.classList.add("low-gpu");
+        if (HSO.const.LOW_GPU) document.documentElement.classList.add("low-gpu");
+        // Телефонный профиль (без blur-а): включаем всегда, где есть тач
+        if (HSO.const.IS_TOUCH) document.documentElement.classList.add("touch");
       } catch (e) {}
       HSO.eyes.init();
       HSO.camera.init();
@@ -5877,6 +6094,11 @@ html.desktop .dock{max-width:560px}
       });
       const exitVr = document.getElementById("btnExitVr");
       if (exitVr) exitVr.addEventListener("click", () => UI.exitVr());
+      const perfBtn = document.getElementById("btnPerf");
+      if (perfBtn) perfBtn.addEventListener("click", () => {
+        HSO.dock.togglePerf();
+        UI.closeModal();
+      });
       const calibMarks = document.getElementById("btnCalibMarks");
       if (calibMarks) calibMarks.addEventListener("click", () => UI.toggleCalib());
 
@@ -6038,6 +6260,8 @@ html.desktop .dock{max-width:560px}
     window.hsoMode = (m) => HSO.scene.setMode(m);
     window.hsoReset = () => HSO.sensors.reset();
     window.hsoMockHand = (on) => on ? HSO.handsLib.mockStart() : HSO.handsLib.mockStop();
+    // Быстрый режим качества из консоли/по кнопке
+    window.hsoPerf = () => HSO.dock.togglePerf();
 
     // Возврат в приложение — мягкая автоцентровка (чтобы окна не «уехали»)
     document.addEventListener("visibilitychange", () => {

@@ -16,7 +16,13 @@
   width:0;height:0;
   transform-style:preserve-3d;
   will-change:transform;
+  /* Страховка: даже если transform не задан, окна внутри видны */
+  transform:rotateY(0deg);
 }
+/* На телефоне 3D-слой окон — самое дорогое место. Оставляем preserve-3d
+   только для самих окон, а мир двигаем 2D-сдвигом + поворотом. */
+html.touch .space3d{perspective:900px}
+html.touch .win{will-change:transform;backface-visibility:hidden}
 
 /* --- 4.1 Окно --- */
 .win{

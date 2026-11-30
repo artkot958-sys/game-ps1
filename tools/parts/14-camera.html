@@ -36,10 +36,12 @@
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.max(320, Math.round(r.width * dpr));
       const h = Math.max(180, Math.round(r.height * dpr));
-      // Ограничиваем для производительности
-      const scale = Math.min(1, 1280 / w);
-      this.W = Math.round(w * scale);
-      this.H = Math.round(h * scale);
+      // Камера идёт фоном: 640×360 на глаз достаточно. Два канваса по
+      // 1280×720 давали просадку до 8 к/с на телефоне — режем по площади.
+      const maxW = HSO.const && HSO.const.LOW_GPU ? 480 : 720;
+      const scale = Math.min(1, maxW / w);
+      this.W = Math.round(w * scale) & ~1;
+      this.H = Math.round(h * scale) & ~1;
       this.canvases.forEach((c) => {
         if (!c) return;
         c.width = this.W;
@@ -144,6 +146,15 @@
       if (!this.running || !this.video) return;
       const v = this.video;
       if (!v.videoWidth || v.readyState < 2) return;
+      // Камера обычно даёт 30 к/с — чаще рисовать смысла нет, а CPU ест.
+      const t = performance.now();
+      if (t - (this._lastDraw || 0) < 33) return;
+      if (!v.requestVideoFrameCallback && v.readyState >= 2) {
+        // без rVFC ориентируемся на время
+        if (v.currentTime === this._lastTime) return;
+        this._lastTime = v.currentTime;
+      }
+      this._lastDraw = t;
       const cw = this.W, ch = this.H;
       const vw = v.videoWidth, vh = v.videoHeight;
       const scale = Math.max(cw / vw, ch / vh);

@@ -135,7 +135,8 @@
         const v = HSO.camera.video;
         const t = performance.now();
         // ~20 к/с достаточно для трекинга и экономит батарею
-        if (!busy && v && v.readyState >= 2 && (t - this.lastResult) > 45) {
+        // ~18 к/с: трекингу хватает, а WebView не захлёбывается
+        if (!busy && v && v.readyState >= 2 && (t - this.lastResult) > 55) {
           busy = true;
           this.lastResult = t;
           Promise.resolve(this.hands.send({ image: v }))
@@ -343,19 +344,28 @@
     drawLaser(lms, g) {
       const canvases = this.laserCanvases || (this.laserCanvases = HSO.eyes.both("[data-laser]"));
       if (!canvases.length) return;
+      // Геометрию меряем раз в кадр, а не на канвас: clientWidth/Height
+      // вызывают пересчёт раскладки — на двух глазах это дорого.
       const cw = canvases[0].clientWidth || 400;
       const ch = canvases[0].clientHeight || 300;
-      canvases.forEach((cv) => {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
-        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-        const ctx = cv.getContext("2d");
+      // На телефоне лазер рисуем в 1× (было 2× — вчетверо больше пикселей).
+      const dpr = HSO.const && HSO.const.LOW_GPU ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+      const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
+      if (this._lw !== w || this._lh !== h) {
+        this._lw = w; this._lh = h;
+        canvases.forEach((cv) => { cv.width = w; cv.height = h; });
+        this._lctx = canvases.map((cv) => cv.getContext("2d", { alpha: true, desynchronized: true }));
+      }
+      const ctxs = this._lctx || [];
+      for (let i = 0; i < canvases.length; i++) {
+        const ctx = ctxs[i];
+        if (!ctx) continue;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, w, h);
-        if (!lms) return;
-        ctx.scale(dpr, dpr);
+        if (!lms) continue;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         this.paintLaser(ctx, lms, g, cw, ch);
-      });
+      }
     },
 
     /** Точка проекции landmark на экран (учитывая object-fit: cover) */
