@@ -182,21 +182,14 @@
         clearTimeout(timer);
         if (done) return;
         link.href = FALLBACK;
-        setStatus("Локальной копии нет — качаю из репозитория GitHub", "ok");
+        link.removeAttribute("download");   // иначе браузер не откроет чужой домен
+        setStatus("Локальной копии нет — скачивание из репозитория GitHub", "ok");
+        // вторая ступень: прямой файл, если страница репозитория не открылась
+        setTimeout(function () {
+          if (link.href.indexOf("github.com") >= 0) link.href = FALLBACK_DIRECT;
+        }, 4000);
       });
   }
-
-  // Нажатие: если файл не отдался, повторяем по фолбэк-адресу.
-  link.addEventListener("click", function (e) {
-    if (link.href.indexOf("github.com") >= 0) return;   // уже фолбэк
-    var t = setTimeout(function () {
-      // Через 1.2 с ничего не произошло — вероятно, файла нет рядом
-      link.href = FALLBACK;
-      setTimeout(function () { link.href = FALLBACK_DIRECT; }, 6000);
-    }, 1200);
-    // Навигация не отменяет таймер, но и не мешает: сработает только при сбое
-    window.addEventListener("pagehide", function () { clearTimeout(t); }, { once: true });
-  });
 
   // «Скопировать ссылку» — чтобы отправить страницу себе в мессенджер
   var copy = document.getElementById("copyLink");
