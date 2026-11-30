@@ -283,6 +283,22 @@
   .calc-out{font-size:30px}
   .ckey{font-size:16px;border-radius:11px}
 }
+/* Очень узкий глаз (телефоны с высоким DPR): док должен поместиться целиком */
+@media (max-width:430px){
+  .dock-inner{padding:5px 6px;gap:3px;border-radius:20px}
+  .dock-app{width:31px;height:31px;border-radius:9px}
+  .dock-app svg{width:16px;height:16px}
+  .dock-mode{min-width:52px;height:28px;border-radius:10px}
+  .dock-mode .lbl span{font-size:7px;letter-spacing:.3px}
+  .dock-sep{margin:0}
+  .dock-status{min-width:50px;padding:0 2px}
+  .ds-time{font-size:12.5px}
+  .ds-meta{font-size:7.5px;gap:3px}
+  .ds-meta svg{width:9px;height:9px}
+  .dock-help{display:none}
+  .dock-handle{width:48px;margin-top:4px}
+}
+
 /* Активное окно — тонкая внутренняя обводка */
 .win.focused .win-shell::after{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;

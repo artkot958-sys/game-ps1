@@ -109,6 +109,24 @@ html.desktop .start-sub::after{
 html.desktop .eye{max-width:none}
 html.desktop .dock{max-width:560px}
 
+/* Компактный стартовый экран для маленьких ландшафтных экранов */
+@media (max-height:620px) and (orientation:landscape){
+  #startScreen{padding:12px}
+  .start-card{max-width:720px;padding:16px 18px 14px;border-radius:24px}
+  .start-logo{width:56px;height:56px;margin-bottom:8px;border-radius:17px}
+  .start-logo svg{width:34px;height:34px}
+  .start-h1{font-size:22px}
+  .start-sub{margin-bottom:12px;font-size:11.5px}
+  .btn-launch{height:46px;font-size:14px}
+  .btn-download{height:41px;font-size:12.5px}
+  .start-tips{padding:8px 10px;margin-top:0}
+  .start-tips h5{margin-bottom:3px}
+  .start-tips li{font-size:10px}
+  .start-foot{margin-top:8px;font-size:9px}
+  .start-checks{gap:5px;margin-bottom:9px}
+  .chk{font-size:9.5px;padding:5px 7px}
+}
+
 /* Уважаем настройки ОС */
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}

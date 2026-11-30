@@ -983,6 +983,22 @@ img,svg,video,canvas{display:block}
   .calc-out{font-size:30px}
   .ckey{font-size:16px;border-radius:11px}
 }
+/* Очень узкий глаз (телефоны с высоким DPR): док должен поместиться целиком */
+@media (max-width:430px){
+  .dock-inner{padding:5px 6px;gap:3px;border-radius:20px}
+  .dock-app{width:31px;height:31px;border-radius:9px}
+  .dock-app svg{width:16px;height:16px}
+  .dock-mode{min-width:52px;height:28px;border-radius:10px}
+  .dock-mode .lbl span{font-size:7px;letter-spacing:.3px}
+  .dock-sep{margin:0}
+  .dock-status{min-width:50px;padding:0 2px}
+  .ds-time{font-size:12.5px}
+  .ds-meta{font-size:7.5px;gap:3px}
+  .ds-meta svg{width:9px;height:9px}
+  .dock-help{display:none}
+  .dock-handle{width:48px;margin-top:4px}
+}
+
 /* Активное окно — тонкая внутренняя обводка */
 .win.focused .win-shell::after{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
@@ -1428,6 +1444,24 @@ html.desktop .start-sub::after{
 }
 html.desktop .eye{max-width:none}
 html.desktop .dock{max-width:560px}
+
+/* Компактный стартовый экран для маленьких ландшафтных экранов */
+@media (max-height:620px) and (orientation:landscape){
+  #startScreen{padding:12px}
+  .start-card{max-width:720px;padding:16px 18px 14px;border-radius:24px}
+  .start-logo{width:56px;height:56px;margin-bottom:8px;border-radius:17px}
+  .start-logo svg{width:34px;height:34px}
+  .start-h1{font-size:22px}
+  .start-sub{margin-bottom:12px;font-size:11.5px}
+  .btn-launch{height:46px;font-size:14px}
+  .btn-download{height:41px;font-size:12.5px}
+  .start-tips{padding:8px 10px;margin-top:0}
+  .start-tips h5{margin-bottom:3px}
+  .start-tips li{font-size:10px}
+  .start-foot{margin-top:8px;font-size:9px}
+  .start-checks{gap:5px;margin-bottom:9px}
+  .chk{font-size:9.5px;padding:5px 7px}
+}
 
 /* Уважаем настройки ОС */
 @media (prefers-reduced-motion:reduce){
