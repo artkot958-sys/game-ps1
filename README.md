@@ -34,6 +34,14 @@ tools/app/                      ← исходники Android-обёртки (W
 > Камера (`getUserMedia`) и гироскоп работают только в secure context:
 > **HTTPS** или `localhost`. По `http://192.168…` браузер их заблокирует.
 
+### Прямые ссылки (GitHub)
+
+* ОС: `https://raw.githubusercontent.com/artkot958-sys/game-ps1/arena/0dadc835-game-ps1/index.html`
+* APK: `https://raw.githubusercontent.com/artkot958-sys/game-ps1/arena/0dadc835-game-ps1/download/horizon-spatial-os.apk`
+
+Если `index.html` открыт без соседней папки `download/`, ссылка «Скачать APK»
+автоматически переключается на файл в GitHub-репозитории.
+
 ### Вариант B — установить APK
 
 1. Скачайте `download/horizon-spatial-os.apk` (или прямо со стартового экрана).
@@ -149,6 +157,7 @@ Fullscreen API → блокировка ландшафта → запрос да
 | Центр взгляда | двойное касание по доку/сцене, `hsoReset()` |
 | Закрыть окно | крестик в окне, `Esc` |
 | Резерв | обычное касание любого глаза, клик мышью, клавиши `1…5` |
+| Выход из VR | кнопка «?» в доке → «Выйти из VR», `Esc`/свайп назад в APK |
 
 Консольные хелперы: `hsoOpen('calc')`, `hsoMode('vr')`, `hsoReset()`,
 `hsoMockHand(true)` (демо-рука без камеры).
