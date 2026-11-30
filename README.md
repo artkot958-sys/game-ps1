@@ -13,6 +13,8 @@ download/horizon-spatial-os.apk ← подписанный APK (Android 8+), л�
 mediapipe/hands/                ← локальный MediaPipe Hands (офлайн, без CDN)
 tools/build_apk.sh              ← пересборка APK из index.html
 tools/serve_https.py            ← HTTPS-сервер для запуска на телефоне
+tests/                          ← автотесты (jsdom, 112 проверок)
+tools/test_highlights.md        ← чек-лист ручной проверки на телефоне
 tools/app/                      ← исходники Android-обёртки (WebView)
 ```
 
@@ -52,6 +54,15 @@ tools/app/                      ← исходники Android-обёртки (W
 
 ```bash
 adb install -r download/horizon-spatial-os.apk
+```
+
+### Проверка
+
+```bash
+npm i          # jsdom (только для тестов)
+npm test       # 112 автопроверок: стерео, окна, приложения, жесты, раскладка
+npm start      # HTTPS-сервер на :8443
+npm run apk    # пересборка APK
 ```
 
 APK — это WebView-обёртка: `index.html` и ассеты MediaPipe лежат в `assets/`

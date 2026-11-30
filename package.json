@@ -1,0 +1,14 @@
+{
+  "name": "horizon-spatial-os",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Horizon Spatial OS — пространственная ОС для Cardboard в одном HTML-файле (Meta Horizon OS style)",
+  "scripts": {
+    "start": "python3 tools/serve_https.py",
+    "test": "node tests/run.js",
+    "apk": "bash tools/build_apk.sh"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
+  }
+}
