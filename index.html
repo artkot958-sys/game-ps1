@@ -1444,6 +1444,7 @@ html.desktop .dock{max-width:560px}
         <li><b>Клик:</b> быстро сведите большой палец к указательному (pinch).</li>
         <li><b>Перетаскивание окна:</b> сведите пальцы на белой полосе Grab Bar и ведите рукой.</li>
         <li><b>Тач:</b> обычное касание экрана тоже работает как резервное управление.</li>
+        <li><b>Центр взгляда:</b> двойное касание по сцене; метки совмещения линз — «C».</li>
       </ul>
     </div>
 
@@ -1693,7 +1694,7 @@ html.desktop .dock{max-width:560px}
       </div>
       <div class="sr-txt">
         <b>Повороты головы</b>
-        <span>Гироскоп удерживает панель окон в пространстве комнаты. Кнопка «Центр» удерживает взгляд нажатием в любом месте дока — двумя пальцами.</span>
+        <span>Гироскоп удерживает панель окон в пространстве комнаты. Чтобы отцентровать взгляд — двойное касание по сцене (на ПК — клавиша «0»). Метки совмещения линз — кнопка ниже или клавиша «C».</span>
       </div>
     </div>
 
@@ -4386,6 +4387,7 @@ html.desktop .dock{max-width:560px}
       else if (e.key === "5") HSO.wm.toggle("gallery");
       else if (e.key.toLowerCase() === "v") HSO.scene && HSO.scene.toggleMode();
       else if (e.key.toLowerCase() === "c") HSO.ui && HSO.ui.toggleCalib();
+      else if (e.key === "0") HSO.sensors && HSO.sensors.reset();
       else if (e.key === "Escape") {
         const live = HSO.wm.order.filter((id) => HSO.wm.wins.has(id));
         if (live.length) HSO.wm.close(live[live.length - 1]);
