@@ -102,10 +102,20 @@ mapfile -t CLASSES < <(find "$WORK/classes" -name '*.class')
 d8 --min-api 26 --release --output "$WORK/dex" "${CLASSES[@]}"
 
 # ---------- 5. упаковка --------------------------------------------------------
-log "Упаковка APK…"
-( cd "$WORK/zip" && unzip -q ../base.apk && cp ../dex/classes.dex classes.dex && rm -rf META-INF \
-  && zip -q -r -X ../unsigned.apk . )
+# ВАЖНО: с Android 11 (targetSdk >= 30) установщик требует, чтобы resources.arsc
+# лежал в APK БЕЗ сжатия и был выровнен по 4 байта. Иначе — молчаливое
+# «Приложение не установлено». `zipalign` это НЕ лечит: он выравнивает смещения,
+# но не меняет способ упаковки (сжатый arsc остаётся сжатым). Поэтому архив
+# собираем сами: arsc кладём первым и только STORED, дальше всё остальное.
+log "Упаковка APK (resources.arsc без сжатия)…"
+( cd "$WORK/zip" && unzip -q ../base.apk && cp ../dex/classes.dex classes.dex && rm -rf META-INF )
+
+python3 "$ROOT/tools/pack_apk.py" "$WORK/zip" "$WORK/unsigned.apk"
+
 zipalign -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
+
+# ---------- 5b. контроль требований установщика --------------------------------
+python3 "$ROOT/tools/check_apk.py" "$WORK/aligned.apk"
 
 # ---------- 6. подпись ---------------------------------------------------------
 if [ ! -f "$KEYSTORE" ]; then
@@ -120,10 +130,12 @@ log "Подпись apksigner (v1+v2+v3)…"
 rm -f "$OUT/horizon-spatial-os.apk"
 apksigner sign --ks "$KEYSTORE" --ks-key-alias "$KS_ALIAS" \
   --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
-  --min-sdk-version 26 --v1-signing-enabled true --v2-signing-enabled true \
+  --min-sdk-version 26 --max-sdk-version 34 \
+  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
   --out "$OUT/horizon-spatial-os.apk" "$WORK/aligned.apk"
 
 apksigner verify --verbose "$OUT/horizon-spatial-os.apk" | head -n 6 || true
+python3 "$ROOT/tools/check_apk.py" "$OUT/horizon-spatial-os.apk"
 
 SIZE=$(du -h "$OUT/horizon-spatial-os.apk" | cut -f1)
 log "Готово: download/horizon-spatial-os.apk ($SIZE)"
