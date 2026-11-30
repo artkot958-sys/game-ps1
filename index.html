@@ -1865,28 +1865,38 @@ html.desktop .dock{max-width:560px}
       });
       return out;
     },
-    /** Индексный путь узла от глаза (childNodes) */
-    pathOf(node, root) {
-      const path = [];
+    /**
+     * Ключ узла — путь по индексам ТОЛЬКО элементов (не текстовых узлов).
+     * Текстовые узлы (toast-ы, вспышки) не сдвигают ключи, поэтому
+     * зеркалирование остаётся стабильным при любых динамических вставках.
+     */
+    keyOf(node, root) {
+      const parts = [];
       let n = node;
-      while (n && n !== root) {
-        const parent = n.parentNode;
+      const stop = root || this.left;
+      while (n && n !== stop && n.nodeType === 1) {
+        const parent = n.parentElement;
         if (!parent) break;
-        path.unshift(Array.prototype.indexOf.call(parent.childNodes, n));
+        parts.unshift(Array.prototype.indexOf.call(parent.children, n));
         n = parent;
       }
-      return path;
+      return parts.join(".");
     },
-    nodeAt(path, eye) {
+    nodeByKey(key, eye) {
+      if (key == null || key === "") return null;
       let n = eye || this.left;
-      for (let i = 0; i < path.length && n; i++) n = n.childNodes[path[i]];
+      const parts = String(key).split(".");
+      for (let i = 0; i < parts.length; i++) {
+        if (!n) return null;
+        n = n.children[Number(parts[i])];
+      }
       return n && n.nodeType === 1 ? n : null;
     },
-    /** Зеркалить класс по индексному пути */
-    mirrorClass(path, cls, on) {
-      if (!path) return;
-      const a = this.nodeAt(path, this.left);
-      const b = this.nodeAt(path, this.right);
+    /** Зеркалить класс по ключу узла */
+    mirrorClass(key, cls, on) {
+      if (!key) return;
+      const a = this.nodeByKey(key, this.left);
+      const b = this.nodeByKey(key, this.right);
       if (a) a.classList.toggle(cls, !!on);
       if (b) b.classList.toggle(cls, !!on);
     }
@@ -3556,7 +3566,7 @@ html.desktop .dock{max-width:560px}
       const firstFrame = !S.handVisible;
       S.handVisible = true;
       S.handedness = handed || "Right";
-      const g = HSO.gestures.analyze(lms, S.handedness);
+      const g = HSO.gestures.analyze(this.mapLandmarks(lms), S.handedness);
       S.gesture = g.name;
       HSO.gestures.lastG = g;
       this.lastLandmarks = lms;
@@ -3565,6 +3575,20 @@ html.desktop .dock{max-width:560px}
       this.drawLaser(lms, g);
       if (firstFrame) HSO.toast.show("Рука в кадре · жест «пистолет» готов", "ok", 1800);
       this.updateHud();
+    },
+
+    /**
+     * Перевести landmarks в координаты ОТОБРАЖАЕМОГО видеопотока.
+     * MediaPipe при selfieMode=false отдаёт x для несжатого кадра камеры,
+     * а на экран кадр может попадать зеркально (фронтальная камера).
+     * Возвращаем «плоский» массив 21×{x,y,z}, чтобы вся геометрия жестов
+     * считалась уже в экранных координатах.
+     */
+    mapLandmarks(lms) {
+      if (!lms) return lms;
+      const mirror = !!(HSO.camera && HSO.camera.mirror);
+      if (!mirror) return lms;
+      return lms.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z }));
     },
 
     updateHud() {
@@ -3624,7 +3648,8 @@ html.desktop .dock{max-width:560px}
       const scale = Math.max(cw / vw, ch / vh);
       const dw = vw * scale, dh = vh * scale;
       const dx = (cw - dw) / 2, dy = (ch - dh) / 2;
-      return { x: dx + lm.x * dw, y: dy + lm.y * dh };
+      const mx = HSO.camera && HSO.camera.mirror ? 1 - lm.x : lm.x;
+      return { x: dx + mx * dw, y: dy + lm.y * dh };
     },
 
     paintLaser(ctx, lms, g, cw, ch) {
@@ -3838,7 +3863,8 @@ html.desktop .dock{max-width:560px}
       const thumbOut = thumbAngle > 42 || N(d(thumbTip, indexMcp)) > 0.92;
 
       const rawGun = (indexExt && middleCurl && ringCurl && pinkyCurl && (thumbOut || this.s.pinch > 0.25)) ? 1 : 0;
-      this.s.gun = lerp(this.s.gun, rawGun, 0.32);
+      // Быстрое «срабатывание», плавное отпускание — отзывчиво, но без дребезга
+      this.s.gun = lerp(this.s.gun, rawGun, rawGun > this.s.gun ? 0.62 : 0.22);
 
       // --- ладонь / кулак (для диагностики) ---
       const extCount = [indexExt,
@@ -4045,8 +4071,11 @@ html.desktop .dock{max-width:560px}
       const scale = Math.max(r.width / vw, r.height / vh);
       const dw = vw * scale, dh = vh * scale;
       const dx = (r.width - dw) / 2, dy = (r.height - dh) / 2;
-      // Точка кончика указательного пальца, вписанная как cover
-      const tx = dx + g.tip.x * dw;
+      // Точка кончика указательного пальца, вписанная как cover.
+      // Если поток зеркальный (фронтальная камера) — отражаем по X.
+      const mirror = !!(HSO.camera && HSO.camera.mirror);
+      const tipX = mirror ? 1 - g.tip.x : g.tip.x;
+      const tx = dx + tipX * dw;
       const ty = dy + g.tip.y * dh;
 
       // Мягкое сглаживание — но с «магнитом» к интерактивным элементам
@@ -4126,12 +4155,9 @@ html.desktop .dock{max-width:560px}
         HSO.eyes.both(".hot").forEach((n) => n.classList.remove("hot"));
         if (actionable) {
           const ownEye = this.eyeOf(actionable);
-          const path = HSO.eyes.pathOf(actionable, ownEye);
-          if (path.length) {
-            HSO.eyes.mirrorClass(path, "hot", true);
-          } else {
-            actionable.classList.add("hot");
-          }
+          const key = HSO.eyes.keyOf(actionable, ownEye);
+          if (key) HSO.eyes.mirrorClass(key, "hot", true);
+          else actionable.classList.add("hot");
         }
       }
       this.hoverEl = actionable;
@@ -4462,6 +4488,7 @@ html.desktop .dock{max-width:560px}
 
     updateFromHand(g) {
       if (!this.active || this.mode !== "hand" || !this.win || !g) return;
+      if (!HSO.pointer || !HSO.pointer.screen) return;
       const p = HSO.pointer.screen;
       const dx = p.x - this.handStartTip.x;
       const dy = p.y - this.handStartTip.y;
