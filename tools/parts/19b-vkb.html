@@ -1,0 +1,191 @@
+<script>
+"use strict";
+/* ==========================================================================
+   ВИРТУАЛЬНАЯ КЛАВИАТУРА
+   Появляется над доком, когда рука «нажимает» поле ввода.
+   Пишет в оба зеркальных поля одновременно.
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { $, esc } = HSO.util;
+  const S = HSO.state;
+
+  const ROWS = [
+    ["й","ц","у","к","е","н","г","ш","щ","з","х","ъ"],
+    ["ф","ы","в","а","п","р","о","л","д","ж","э"],
+    ["я","ч","с","м","и","т","ь","б","ю","."],
+    ["123","пробел","⌫","ENTER"]
+  ];
+  const ROWS_NUM = [
+    ["1","2","3","4","5","6","7","8","9","0"],
+    ["-","/",":",";","(",")","₽","%",",","."],
+    ["@","#","$","&","*","+","=","?","!","\""],
+    ["АБВ","пробел","⌫","ENTER"]
+  ];
+
+  const VKB = {
+    el: null,
+    els: [],
+    rowsEls: [],
+    titleEls: [],
+    open: false,
+    target: null,          // левый input
+    layer: "abc",
+    caps: false,
+
+    init() {
+      this.els = HSO.eyes.both("[data-vkb]");
+      this.rowsEls = HSO.eyes.both("[data-vkb-rows]");
+      this.titleEls = HSO.eyes.both("[data-vkb-title]");
+      this.render();
+      // делегирование нажатий — на оба глаза
+      [HSO.eyes.left, HSO.eyes.right].forEach((eye) => {
+        if (!eye) return;
+        eye.addEventListener("click", (e) => {
+          const k = e.target.closest ? e.target.closest("[data-vkb-key]") : null;
+          if (k) {
+            e.preventDefault();
+            this.press(k.getAttribute("data-vkb-key"));
+            return;
+          }
+          if (e.target.closest && e.target.closest("[data-vkb-close]")) this.close();
+        }, false);
+      });
+    },
+
+    render() {
+      const rows = this.layer === "num" ? ROWS_NUM : ROWS;
+      let html = "";
+      rows.forEach((row) => {
+        html += '<div class="vkb-row">';
+        row.forEach((ch) => {
+          if (ch === "пробел") {
+            html += '<button class="vkb-key space" type="button" data-vkb-key=" ">ПРОБЕЛ</button>';
+          } else if (ch === "⌫") {
+            html += '<button class="vkb-key fn" type="button" data-vkb-key="\u232B">⌫</button>';
+          } else if (ch === "ENTER") {
+            html += '<button class="vkb-key ret" type="button" data-vkb-key="\u23CE">ВВОД</button>';
+          } else if (ch === "123") {
+            html += '<button class="vkb-key fn" type="button" data-vkb-key="\u0001NUM">123</button>';
+          } else if (ch === "АБВ") {
+            html += '<button class="vkb-key fn" type="button" data-vkb-key="\u0001ABC">АБВ</button>';
+          } else {
+            const t = this.caps ? ch.toUpperCase() : ch;
+            html += '<button class="vkb-key" type="button" data-vkb-key="' + esc(ch) + '">' + esc(t) + "</button>";
+          }
+        });
+        html += "</div>";
+      });
+      this.rowsEls.forEach((n) => { if (n) n.innerHTML = html; });
+    },
+
+    // глобальный «отпускатель» блокировки
+    releaseLock: null,
+
+    /** Привязать клавиатуру к полю ввода */
+    attachTo(input) {
+      if (!input) return;
+      // Если переключаемся на другое поле — снимаем блокировку со старого
+      if (this.lockTarget && this.lockTarget !== input) this.unlockField(this.lockTarget);
+      this.target = input;
+      this.openFor(input);
+    },
+
+    /** Блокируем системную клавиатуру: readOnly + фокус только для курсора */
+    lockField(field) {
+      if (!field) return;
+      this.releaseLock = field;
+      this.lockTarget = field;
+      field.setAttribute("data-vkb-lock", "1");
+      field.readOnly = true;
+      field.classList.add("vkb-focus");
+      // Не даём открыться нативному IME при фокусе
+      try {
+        if (document.activeElement === field) field.blur();
+      } catch (e) {}
+    },
+
+    unlockField(field) {
+      if (!field) return;
+      field.removeAttribute("data-vkb-lock");
+      field.readOnly = false;
+      field.classList.remove("vkb-focus");
+      if (this.lockTarget === field) this.lockTarget = null;
+    },
+
+    openFor(input) {
+      this.target = input;
+      this.lockField(input);
+      this.els = HSO.eyes.both("[data-vkb]");
+      this.els.forEach((n) => n.classList.add("on"));
+      this.open = true;
+      S.vkbOpen = true;
+      const label = input.getAttribute("placeholder") || input.getAttribute("aria-label") || "Ввод текста";
+      this.titleEls.forEach((n) => { if (n) n.textContent = label; });
+      // подсветка активного поля в обоих глазах
+      HSO.eyes.both("input,textarea").forEach((n) => n.classList.remove("vkb-focus"));
+      input.classList.add("vkb-focus");
+      const twin = this.twinOf(input);
+      if (twin) twin.classList.add("vkb-focus");
+    },
+
+    /** Парное поле в другом глазу (та же структура → тот же индекс) */
+    twinOf(input) {
+      if (!input) return null;
+      const ownEye = input.closest ? input.closest(".eye") : null;
+      const other = ownEye && ownEye.id === "eyeL" ? HSO.eyes.right : HSO.eyes.left;
+      if (!other) return null;
+      const ownRoot = ownEye || HSO.eyes.left;
+      const own = Array.prototype.slice.call(ownRoot.querySelectorAll("input,textarea"));
+      const idx = own.indexOf(input);
+      if (idx < 0) return null;
+      const list = other.querySelectorAll("input,textarea");
+      return list[idx] || null;
+    },
+
+    close() {
+      this.els = HSO.eyes.both("[data-vkb]");
+      this.els.forEach((n) => n.classList.remove("on"));
+      this.open = false;
+      S.vkbOpen = false;
+      if (this.target) this.unlockField(this.target);
+      HSO.eyes.both("[data-vkb-lock]").forEach((n) => this.unlockField(n));
+      this.target = null;
+      this.lockTarget = null;
+    },
+
+    press(key) {
+      if (!this.target) return;
+      if (key === "\u0001NUM") { this.layer = "num"; this.render(); return; }
+      if (key === "\u0001ABC") { this.layer = "abc"; this.render(); return; }
+      const twin = this.twinOf(this.target);
+      if (key === "\u232B") {
+        this.target.value = this.target.value.slice(0, -1);
+      } else if (key === "\u23CE") {
+        const ev = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
+        this.target.dispatchEvent(ev);
+        this.close();
+        return;
+      } else {
+        let ch = key;
+        if (this.layer === "abc" && this.caps) ch = key.toUpperCase();
+        this.target.value += ch;
+      }
+      if (twin) twin.value = this.target.value;
+      this.target.dispatchEvent(new Event("input", { bubbles: true }));
+      this.pressFeedback(key);
+    },
+
+    pressFeedback(key) {
+      HSO.eyes.both(".vkb-key").forEach((n) => {
+        if (n.getAttribute("data-vkb-key") === key) n.classList.add("hot");
+      });
+      setTimeout(() => {
+        HSO.eyes.both(".vkb-key").forEach((n) => n.classList.remove("hot"));
+      }, 130);
+    }
+  };
+
+  HSO.vkb = VKB;
+})();
+</script>

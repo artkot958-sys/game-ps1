@@ -1,0 +1,170 @@
+<script>
+"use strict";
+/* ==========================================================================
+   КАМЕРА: задняя (environment) для Passthrough и трекинга рук.
+   Один поток → <video id="srcVideo"> → отрисовка в канвасы обоих глаз.
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp } = HSO.util;
+  const S = HSO.state;
+
+  const Camera = {
+    stream: null,
+    video: null,
+    running: false,
+    W: 640,
+    H: 360,
+
+    isInApp() {
+      const ua = navigator.userAgent || "";
+      return /HorizonSpatialOS/i.test(ua) || /; wv\)/i.test(ua);
+    },
+
+    init() {
+      this.video = document.getElementById("srcVideo");
+      this.canvases = HSO.eyes.both("[data-ptc]");
+      this.ctxs = this.canvases.map((c) => c.getContext("2d", { alpha: false, desynchronized: true }));
+      window.addEventListener("resize", () => this.syncCanvasSize());
+      this.syncCanvasSize();
+    },
+
+    syncCanvasSize() {
+      const eye = HSO.eyes.left;
+      if (!eye) return;
+      const r = eye.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(320, Math.round(r.width * dpr));
+      const h = Math.max(180, Math.round(r.height * dpr));
+      // Ограничиваем для производительности
+      const scale = Math.min(1, 1280 / w);
+      this.W = Math.round(w * scale);
+      this.H = Math.round(h * scale);
+      this.canvases.forEach((c) => {
+        if (!c) return;
+        c.width = this.W;
+        c.height = this.H;
+      });
+    },
+
+    async start(opts) {
+      const o = opts || {};
+      if (this.running) return true;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        this.fail("Браузер не поддерживает getUserMedia");
+        return false;
+      }
+      const want = {
+        audio: false,
+        video: {
+          facingMode: { ideal: S.camera.facing || "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30, max: 30 }
+        }
+      };
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(want);
+        this.attach(stream);
+        return true;
+      } catch (e1) {
+        // Повтор с более скромными параметрами
+        try {
+          const stream2 = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+          this.attach(stream2);
+          return true;
+        } catch (e2) {
+          // Последняя попытка — любая камера
+          try {
+            const stream3 = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            this.attach(stream3);
+            HSO.toast.show("Доступна только фронтальная камера", "warn", 3000);
+            return true;
+          } catch (e3) {
+            this.fail(e2 && e2.name ? this.humanError(e2) : String(e2));
+            return false;
+          }
+        }
+      }
+    },
+
+    humanError(e) {
+      const name = e && e.name ? e.name : "";
+      if (name === "NotAllowedError" || name === "SecurityError") return "Доступ к камере запрещён — разрешите в настройках сайта";
+      if (name === "NotFoundError" || name === "DevicesNotFoundError") return "Камера не найдена";
+      if (name === "NotReadableError") return "Камера занята другим приложением";
+      if (name === "OverconstrainedError") return "Камера не поддерживает нужный режим";
+      return "Не удалось открыть камеру (" + (name || "unknown") + ")";
+    },
+
+    attach(stream) {
+      this.stream = stream;
+      const v = this.video;
+      v.srcObject = stream;
+      v.setAttribute("playsinline", "");
+      v.setAttribute("webkit-playsinline", "");
+      v.muted = true;
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+      this.running = true;
+      S.camera.ready = true;
+      S.camera.error = null;
+      HSO.eyes.both("[data-passthrough]").forEach((n) => n.classList.remove("no-cam"));
+      // Если доступна только фронтальная камера — зеркалим кадр
+      this.mirror = false;
+      const tr = stream.getVideoTracks()[0];
+      const settings = tr && tr.getSettings ? tr.getSettings() : {};
+      if ((settings.facingMode || "user") === "user") this.mirror = true;
+      S.camera.facing = settings.facingMode || "environment";
+      HSO.eyes.both("[data-passthrough]").forEach((n) => n.classList.toggle("mirror", this.mirror));
+      HSO.toast.show("Passthrough-камера подключена", "ok", 2200);
+      if (HSO.hands && HSO.hands.autoStart) HSO.hands.start();
+    },
+
+    fail(msg) {
+      S.camera.error = msg;
+      S.camera.ready = false;
+      this.running = false;
+      HSO.eyes.both("[data-passthrough]").forEach((n) => n.classList.add("no-cam"));
+      HSO.toast.show(msg, "err", 3800);
+      if (HSO.onCameraFail) HSO.onCameraFail(msg);
+    },
+
+    stop() {
+      if (this.stream) {
+        this.stream.getTracks().forEach((t) => t.stop());
+      }
+      this.stream = null;
+      this.running = false;
+      S.camera.ready = false;
+    },
+
+    /** Отрисовка кадра камеры в оба «глаза» (object-fit: cover) */
+    draw() {
+      if (!this.running || !this.video) return;
+      const v = this.video;
+      if (!v.videoWidth || v.readyState < 2) return;
+      const cw = this.W, ch = this.H;
+      const vw = v.videoWidth, vh = v.videoHeight;
+      const scale = Math.max(cw / vw, ch / vh);
+      const dw = vw * scale, dh = vh * scale;
+      const dx = (cw - dw) / 2, dy = (ch - dh) / 2;
+      for (let i = 0; i < this.ctxs.length; i++) {
+        const ctx = this.ctxs[i];
+        if (!ctx) continue;
+        if (this.mirror) {
+          ctx.save();
+          ctx.translate(cw, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(v, dx, dy, dw, dh);
+          ctx.restore();
+        } else {
+          ctx.drawImage(v, dx, dy, dw, dh);
+        }
+      }
+    }
+  };
+
+  HSO.camera = Camera;
+})();
+</script>

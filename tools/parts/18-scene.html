@@ -1,0 +1,84 @@
+<script>
+"use strict";
+/* ==========================================================================
+   СЦЕНА: Passthrough ⇄ Virtual Environment, звёзды, частицы, угол обзора
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp, el, Store } = HSO.util;
+  const S = HSO.state;
+  const W = HSO.const.STORE_KEYS;
+
+  const Scene = {
+    init() {
+      this.starLayers = HSO.eyes.both("[data-stars]");
+      this.emberLayers = HSO.eyes.both("[data-embers]");
+      this.venvs = HSO.eyes.both("[data-venv]");
+      this.ptLayers = HSO.eyes.both("[data-passthrough]");
+      this.buildStars();
+      this.buildEmbers();
+      this.modeEyes = HSO.eyes.both("[data-mode]");
+      const saved = Store.get(W.mode, "passthrough");
+      this.setMode(saved === "vr" ? "vr" : "passthrough", true);
+    },
+
+    buildStars() {
+      // Одинаковый набор звёзд в обоих глазах (синхронная сцена)
+      const n = 92;
+      let html = "";
+      for (let i = 0; i < n; i++) {
+        const x = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+        const y = (Math.sin(i * 78.233) * 12345.6789) % 1;
+        const px = Math.abs(x) * 100;
+        const py = Math.abs(y) * 62;
+        const sz = 1 + Math.abs((i % 5) - 2) * 0.55;
+        const tw = (2.4 + (i % 7) * 0.6).toFixed(2);
+        const op = 0.35 + ((i * 37) % 60) / 100;
+        html += '<i class="st" style="left:' + px.toFixed(2) + "%;top:" + py.toFixed(2) +
+                "%;width:" + sz.toFixed(2) + "px;height:" + sz.toFixed(2) +
+                "px;opacity:" + op.toFixed(2) + ";--tw:" + tw + 's;animation-delay:' +
+                ((i % 13) * 0.23).toFixed(2) + 's"></i>';
+      }
+      this.starLayers.forEach((l) => { if (l) l.innerHTML = html; });
+    },
+
+    buildEmbers() {
+      let html = "";
+      for (let i = 0; i < 22; i++) {
+        const left = (i * 137.5) % 100;
+        const dur = 9 + (i % 9) * 1.7;
+        const delay = (i % 11) * 0.9;
+        const sz = 2 + (i % 3);
+        html += '<i style="left:' + left.toFixed(2) + "%;width:" + sz + "px;height:" + sz +
+                "px;animation-duration:" + dur.toFixed(1) + "s;animation-delay:-" + delay.toFixed(1) + 's"></i>';
+      }
+      this.emberLayers.forEach((l) => { if (l) l.innerHTML = html; });
+    },
+
+    /** Переключение Passthrough / VR */
+    setMode(mode, silent) {
+      const m = mode === "vr" ? "vr" : "passthrough";
+      S.mode = m;
+      const isVr = m === "vr";
+      HSO.eyes.both("[data-venv]").forEach((n) => n.classList.toggle("on", isVr));
+      HSO.eyes.both("[data-passthrough]").forEach((n) => {
+        n.style.opacity = isVr ? "0" : "1";
+        n.style.transition = "opacity .8s cubic-bezier(.22,.61,.36,1),transform .5s cubic-bezier(.16,1,.3,1)";
+      });
+      HSO.eyes.both("[data-mode]").forEach((n) => n.classList.toggle("vr", isVr));
+      document.documentElement.style.setProperty("--scene-dim", isVr ? ".46" : ".30");
+      Store.set(W.mode, m);
+      if (!silent) {
+        HSO.toast.show(isVr ? "Virtual Environment · Horizon Home" : "Passthrough · смешанная реальность",
+          isVr ? "ok" : "info", 2000);
+      }
+    },
+
+    toggleMode() {
+      this.setMode(S.mode === "vr" ? "passthrough" : "vr");
+    }
+  };
+
+  HSO.scene = Scene;
+})();
+</script>

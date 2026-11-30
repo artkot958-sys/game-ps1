@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, shrink-to-fit=no">
+<meta name="theme-color" content="#06070c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<meta name="description" content="Horizon Spatial OS — пространственная операционная система для Google Cardboard: стерео SBS, passthrough-камера, трекинг рук и жест «пистолет».">
+<!--
+  ==========================================================================
+  HORIZON SPATIAL OS  ·  v1.0
+  Пространственная операционная система для мобильных VR-очков Cardboard.
+  Единый самодостаточный HTML-файл: HTML + CSS + JS.
+  Стиль вдохновлён Meta Horizon OS (Meta Quest 3S).
+  Работа: HTTPS, Google Chrome на Android.
+  ==========================================================================
+-->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2300c2ff'/%3E%3Cstop offset='1' stop-color='%230081fb'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%230b1220'/%3E%3Cpath d='M12 32c0-8 6-13 20-13s20 5 20 13-6 13-20 13-20-5-20-13z' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ccircle cx='24' cy='32' r='3.4' fill='%2300c2ff'/%3E%3Ccircle cx='40' cy='32' r='3.4' fill='%230081fb'/%3E%3C/svg%3E">
+<title>Horizon Spatial OS · Meta Quest 3S Style for Cardboard</title>
+
+<style>
+/* ==========================================================================
+   0. ДИЗАЙН-ТОКЕНЫ
+   ========================================================================== */
+:root{
+  /* Accent */
+  --meta-blue:#0081fb;
+  --meta-blue-bright:#3aa0ff;
+  --meta-cyan:#00c2ff;
+  --meta-blue-soft:rgba(0,129,251,.22);
+  --meta-glow:rgba(0,129,251,.55);
+
+  /* Surfaces */
+  --graphite-1:rgba(21,26,38,.62);
+  --graphite-2:rgba(13,17,27,.72);
+  --graphite-3:rgba(9,12,19,.82);
+  --graphite-solid:#121722;
+  --hairline:rgba(255,255,255,.10);
+  --hairline-strong:rgba(255,255,255,.18);
+  --white:66,255,255,255;
+
+  /* Text */
+  --text:#f3f6fc;
+  --text-dim:rgba(228,236,248,.66);
+  --text-faint:rgba(214,226,242,.40);
+
+  /* Geometry */
+  --radius-xl:28px;
+  --radius-lg:22px;
+  --radius-md:16px;
+  --radius-sm:11px;
+  --grab-h:8px;
+
+  /* Motion */
+  --ease:cubic-bezier(.22,.61,.36,1);
+  --ease-out:cubic-bezier(.16,1,.3,1);
+  --dur-fast:.16s;
+  --dur:.28s;
+  --dur-slow:.62s;
+
+  /* Layout (задаются из JS) */
+  --eye-w:0px;
+  --safe-l:0px; --safe-r:0px; --safe-t:0px; --safe-b:0px;
+  --vignette:rgba(0,0,0,.46);
+  --scene-dim:.30;
+}
+
+/* ==========================================================================
+   1. БАЗА
+   ========================================================================== */
+*,*::before,*::after{
+  box-sizing:border-box;
+  -webkit-tap-highlight-color:transparent;
+  -webkit-user-select:none;
+  user-select:none;
+}
+html,body{
+  margin:0;padding:0;width:100%;height:100%;
+  background:#030407;
+  color:var(--text);
+  overflow:hidden;
+  overscroll-behavior:none;
+  touch-action:none;
+  font-family:"Google Sans","Product Sans","SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  font-size:16px;
+  line-height:1.35;
+  text-rendering:optimizeLegibility;
+  -webkit-font-smoothing:antialiased;
+}
+input,textarea,button,select{font-family:inherit;color:inherit;font-size:inherit}
+button{border:0;background:none;cursor:pointer}
+img,svg,video,canvas{display:block}
+.hidden{display:none !important}
+.visually-hidden{
+  position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;
+  overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;
+}
+::selection{background:var(--meta-blue);color:#fff}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:rgba(160,190,230,.26);border-radius:6px}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ==========================================================================
+   2. СТЕРЕО-КОНТЕЙНЕР (SBS)
+   ========================================================================== */
+#stereoRoot{
+  position:fixed;inset:0;z-index:10;
+  display:flex;flex-direction:row;
+  background:#000;
+  opacity:0;pointer-events:none;
+  transition:opacity .5s var(--ease);
+}
+#stereoRoot.on{opacity:1;pointer-events:auto}
+.eye{
+  position:relative;
+  width:50%;
+  height:100%;
+  flex:1 1 50%;
+  overflow:hidden;
+  background:#050609;
+  contain:layout paint;
+  isolation:isolate;
+}
+.eye.right{border-left:1px solid rgba(255,255,255,.045)}
+.eye.render{
+  position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+  flex:none!important;z-index:0!important;pointer-events:none!important;
+  border-left:0!important;contain:paint;
+}
+#leftWorld,#rightWorld{position:absolute;inset:0;overflow:hidden}
+.eye-fx{
+  position:absolute;inset:0;z-index:40;pointer-events:none;
+  background:
+    radial-gradient(120% 95% at 50% 45%,transparent 42%,rgba(0,0,0,.30) 74%,var(--vignette) 100%),
+    radial-gradient(80% 60% at 50% 120%,rgba(0,129,251,.10),transparent 70%);
+  mix-blend-mode:normal;
+}
+.eye-grain{
+  position:absolute;inset:0;z-index:39;pointer-events:none;opacity:.10;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+  mix-blend-mode:overlay;
+}
+

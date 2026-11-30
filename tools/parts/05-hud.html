@@ -1,0 +1,291 @@
+/* ==========================================================================
+   9. HUD (статус трекинга) И ЛАЗЕРНЫЙ УКАЗАТЕЛЬ
+   ========================================================================== */
+.hud{
+  position:absolute;inset:0;z-index:35;pointer-events:none;
+  font-size:10px;letter-spacing:.4px;
+}
+.hud-chip{
+  position:absolute;top:calc(12px + var(--safe-t,0px));
+  display:flex;align-items:center;gap:6px;
+  height:24px;padding:0 10px;
+  border-radius:99px;
+  background:rgba(6,10,18,.52);
+  border:1px solid rgba(255,255,255,.10);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  backdrop-filter:blur(14px) saturate(1.4);
+  color:rgba(215,231,250,.82);
+  font-weight:600;font-size:9.5px;letter-spacing:.6px;
+  text-transform:uppercase;
+  transition:opacity var(--dur),background var(--dur),border-color var(--dur);
+  box-shadow:0 6px 18px rgba(0,0,0,.28);
+}
+.hud-chip.left{left:calc(12px + var(--safe-l,0px))}
+.hud-chip.right{right:calc(12px + var(--safe-r,0px))}
+.hud-chip .dot{
+  width:6px;height:6px;border-radius:50%;background:#ff5470;
+  box-shadow:0 0 8px currentColor;flex:0 0 auto;
+  transition:background var(--dur),box-shadow var(--dur);
+}
+.hud-chip.ok .dot{background:#28e07a;box-shadow:0 0 10px rgba(40,224,122,.9)}
+.hud-chip.warn .dot{background:#ffb020;box-shadow:0 0 10px rgba(255,176,32,.9)}
+.hud-chip .txt{white-space:nowrap}
+.hud-chip .sep{width:1px;height:10px;background:rgba(255,255,255,.18)}
+.hud-chip .gesture{color:#7fd4ff;font-weight:700}
+.hud-chip.fps{font-variant-numeric:tabular-nums;opacity:.7}
+.hud-chip.min{opacity:.42}
+
+/* Лазерный слой */
+.fx-layer{position:absolute;inset:0;z-index:36;pointer-events:none;overflow:hidden}
+.laser-canvas{position:absolute;inset:0;width:100%;height:100%}
+
+/* Курсор / ретикл */
+.ptr{
+  position:absolute;left:0;top:0;z-index:37;
+  width:30px;height:30px;margin:-15px 0 0 -15px;
+  pointer-events:none;
+  opacity:0;transform:translate3d(0,0,0) scale(.7);
+  transition:opacity .18s var(--ease);
+  will-change:transform;
+}
+.ptr.on{opacity:1}
+.ptr .ring{
+  position:absolute;inset:0;border-radius:50%;
+  border:1.6px solid rgba(160,225,255,.92);
+  box-shadow:0 0 14px rgba(0,170,255,.75),inset 0 0 10px rgba(0,150,255,.35);
+  transition:transform .14s var(--ease),border-color .14s,box-shadow .14s;
+}
+.ptr .ring2{
+  position:absolute;inset:-6px;border-radius:50%;
+  border:1px solid rgba(120,200,255,.35);
+  transition:transform .2s var(--ease),opacity .2s;
+}
+.ptr .core{
+  position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;
+  background:#d8f3ff;box-shadow:0 0 12px #4ec8ff,0 0 26px rgba(0,160,255,.85);
+}
+.ptr .tip{
+  position:absolute;left:50%;top:50%;width:2px;height:2px;margin:-1px 0 0 -1px;border-radius:50%;
+  background:#fff;
+}
+.ptr.hot .ring{border-color:#9fe6ff;transform:scale(1.24);box-shadow:0 0 22px rgba(0,200,255,.95),inset 0 0 14px rgba(0,170,255,.5)}
+.ptr.hot .ring2{opacity:.9;transform:scale(1.1)}
+.ptr.down .ring{transform:scale(.62);border-width:3px;border-color:#fff;box-shadow:0 0 26px rgba(0,200,255,1)}
+.ptr.down .ring2{transform:scale(1.5);opacity:0}
+.ptr .pulse{
+  position:absolute;inset:0;border-radius:50%;border:2px solid rgba(130,215,255,.85);
+  opacity:0;transform:scale(.4);
+}
+.ptr.fire .pulse{animation:pulseOut .42s var(--ease-out) forwards}
+@keyframes pulseOut{
+  0%{opacity:.95;transform:scale(.5)}
+  100%{opacity:0;transform:scale(2.5)}
+}
+.ptr .lbl{
+  position:absolute;left:50%;top:100%;margin-top:6px;transform:translateX(-50%);
+  padding:2px 7px;border-radius:6px;white-space:nowrap;
+  background:rgba(5,10,18,.78);border:1px solid rgba(255,255,255,.12);
+  font-size:8.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;
+  color:#bfe6ff;opacity:0;transition:opacity .16s;
+}
+.ptr.hot .lbl{opacity:1}
+.ptr .lbl:empty{display:none}
+
+/* ==========================================================================
+   10. СИСТЕМНЫЙ ДОК (Universal Menu)
+   ========================================================================== */
+.dock{
+  position:absolute;left:50%;bottom:calc(10px + var(--safe-b,0px));z-index:34;
+  transform:translateX(-50%);
+  width:calc(100% - 18px);max-width:520px;
+  display:flex;flex-direction:column;align-items:center;
+  pointer-events:none;
+  transition:opacity .4s var(--ease),transform .5s var(--ease-out);
+}
+.dock.dim{opacity:.28;transform:translateX(-50%) translateY(6px) scale(.97)}
+.dock-inner{
+  pointer-events:auto;
+  width:100%;
+  display:flex;align-items:center;gap:6px;
+  padding:7px 9px;
+  border-radius:26px;
+  background:
+    linear-gradient(180deg,rgba(40,50,68,.62),rgba(11,15,24,.80));
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:
+    0 18px 44px rgba(0,0,0,.55),
+    0 1px 0 rgba(255,255,255,.16) inset,
+    0 0 0 1px rgba(0,0,0,.4);
+  -webkit-backdrop-filter:blur(30px) saturate(1.7);
+  backdrop-filter:blur(30px) saturate(1.7);
+}
+.dock-sep{width:1px;height:32px;flex:0 0 auto;background:rgba(255,255,255,.12);border-radius:2px;margin:0 2px}
+
+/* Системный блок */
+.dock-status{
+  flex:0 0 auto;display:flex;flex-direction:column;justify-content:center;gap:3px;
+  padding:0 4px 0 5px;min-width:66px;
+}
+.ds-time{
+  font-size:16.5px;font-weight:600;letter-spacing:.3px;line-height:1;
+  color:#fff;font-variant-numeric:tabular-nums;
+}
+.ds-meta{display:flex;align-items:center;gap:5px;font-size:9.5px;font-weight:600;color:rgba(205,222,242,.72);letter-spacing:.2px}
+.ds-meta .m{display:inline-flex;align-items:center;gap:2.5px;white-space:nowrap}
+.ds-meta svg{width:11px;height:11px;flex:0 0 auto}
+.ds-batt .fill{transition:stroke .3s,fill .3s}
+.ds-batt.low .body{fill:rgba(255,84,112,.18);stroke:#ff6b81}
+.ds-batt.charging .body{fill:rgba(40,224,122,.18);stroke:#42e58b}
+.ds-wifi.off{opacity:.4}
+.ds-noWifi{color:#ffb020}
+
+/* Иконки приложений */
+.dock-apps{
+  flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:2px;
+  min-width:0;
+}
+.dock-app{
+  position:relative;flex:0 0 auto;
+  width:42px;height:42px;border-radius:13px;
+  display:grid;place-items:center;
+  background:linear-gradient(160deg,rgba(255,255,255,.14),rgba(255,255,255,.05));
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 6px 14px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.2);
+  transition:transform .14s var(--ease),background var(--dur-fast),box-shadow var(--dur-fast);
+  color:#e9f3ff;
+}
+.dock-app svg{width:21px;height:21px}
+.dock-app .app-badge{
+  position:absolute;top:-3px;right:-3px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;
+  display:grid;place-items:center;font-size:8.5px;font-weight:800;color:#fff;
+  background:linear-gradient(150deg,#00c2ff,#0070e0);box-shadow:0 0 10px rgba(0,150,255,.7);
+  opacity:0;transform:scale(.6);transition:opacity .2s,transform .2s;
+}
+.dock-app.running .app-badge{opacity:1;transform:none}
+.dock-app:hover,.dock-app.hot{
+  transform:translateY(-3px) scale(1.1);
+  background:linear-gradient(160deg,rgba(0,129,251,.55),rgba(0,80,180,.30));
+  border-color:rgba(150,215,255,.6);
+  box-shadow:0 10px 24px rgba(0,0,0,.45),0 0 22px rgba(0,150,255,.5),inset 0 1px 0 rgba(255,255,255,.3);
+}
+.dock-app.hot::after{
+  content:"";position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);
+  width:4px;height:4px;border-radius:50%;background:#5cc8ff;box-shadow:0 0 8px #5cc8ff;
+}
+.dock-app.active{background:linear-gradient(160deg,rgba(0,129,251,.62),rgba(0,70,170,.4));border-color:rgba(160,220,255,.7)}
+
+/* Переключатель режима */
+.dock-mode{
+  flex:0 0 auto;position:relative;height:38px;min-width:78px;
+  border-radius:13px;overflow:hidden;
+  background:rgba(255,255,255,.07);
+  border:1px solid rgba(255,255,255,.13);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14);
+  transition:box-shadow var(--dur-fast),border-color var(--dur-fast),transform .12s var(--ease);
+}
+.dock-mode .sw{
+  position:absolute;top:2px;left:2px;width:calc(50% - 2px);height:calc(100% - 4px);
+  border-radius:10px;
+  background:linear-gradient(160deg,#00c2ff,#0070e0);
+  box-shadow:0 4px 14px rgba(0,120,240,.5),inset 0 1px 0 rgba(255,255,255,.35);
+  transition:transform .34s var(--ease-out),background .34s;
+}
+.dock-mode.vr .sw{transform:translateX(100%);background:linear-gradient(160deg,#a45cff,#5a2bd0);box-shadow:0 4px 14px rgba(140,70,255,.55),inset 0 1px 0 rgba(255,255,255,.3)}
+.dock-mode .lbl{
+  position:relative;z-index:1;display:flex;height:100%;
+}
+.dock-mode .lbl span{
+  flex:1 1 50%;display:grid;place-items:center;
+  font-size:8.5px;font-weight:800;letter-spacing:.7px;color:rgba(220,235,250,.6);
+  transition:color .3s;
+}
+.dock-mode:not(.vr) .lbl span:first-child,
+.dock-mode.vr .lbl span:last-child{color:#fff}
+.dock-mode:hover,.dock-mode.hot{transform:translateY(-1px);box-shadow:0 0 20px rgba(0,150,255,.5),inset 0 1px 0 rgba(255,255,255,.2);border-color:rgba(160,215,255,.55)}
+.dock-mode .mode-ico{position:absolute;right:4px;top:-7px;font-size:7px;font-weight:800;letter-spacing:.5px;color:#7fd4ff;opacity:.8}
+
+/* Маленькая ручка под доком (визуальная, как в Horizon) */
+.dock-handle{
+  width:66px;height:3px;border-radius:3px;margin-top:6px;
+  background:rgba(255,255,255,.24);
+  box-shadow:0 0 10px rgba(0,0,0,.5);
+  pointer-events:none;
+}
+
+/* ==========================================================================
+   11. ВИРТУАЛЬНАЯ КЛАВИАТУРА
+   ========================================================================== */
+.vkb{
+  position:absolute;left:50%;bottom:78px;z-index:38;
+  transform:translate(-50%,12px) scale(.94);
+  width:calc(100% - 20px);max-width:470px;
+  padding:8px;border-radius:18px;
+  background:linear-gradient(180deg,rgba(30,40,58,.80),rgba(8,12,20,.90));
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 22px 50px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.16);
+  -webkit-backdrop-filter:blur(26px) saturate(1.6);
+  backdrop-filter:blur(26px) saturate(1.6);
+  opacity:0;visibility:hidden;pointer-events:none;
+  transition:opacity .22s var(--ease),transform .26s var(--ease-out),visibility .22s;
+}
+.vkb.on{opacity:1;visibility:visible;pointer-events:auto;transform:translate(-50%,0) scale(1)}
+.vkb-head{display:flex;align-items:center;justify-content:space-between;padding:0 4px 6px;gap:8px}
+.vkb-head .t{font-size:9.5px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:rgba(180,212,245,.72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vkb-head .x{width:26px;height:22px;border-radius:7px;display:grid;place-items:center;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.1);color:#dce9f8}
+.vkb-head .x svg{width:12px;height:12px}
+.vkb-head .x.hot{background:rgba(255,70,95,.3);box-shadow:0 0 0 1px rgba(255,120,140,.6)}
+.vkb-row{display:flex;gap:4px;justify-content:center;margin-bottom:4px}
+.vkb-key{
+  flex:1 1 0;min-width:0;height:31px;border-radius:8px;
+  display:grid;place-items:center;
+  background:linear-gradient(180deg,rgba(255,255,255,.15),rgba(255,255,255,.06));
+  border:1px solid rgba(255,255,255,.10);
+  box-shadow:0 2px 0 rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18);
+  font-size:12.5px;font-weight:600;color:#f0f6ff;
+  transition:transform .08s var(--ease),background var(--dur-fast),box-shadow var(--dur-fast);
+  touch-action:none;
+}
+.vkb-key.hot,.vkb-key:active{
+  transform:translateY(1px) scale(.97);
+  background:linear-gradient(180deg,rgba(0,129,251,.75),rgba(0,90,200,.6));
+  box-shadow:0 0 0 1.5px rgba(150,220,255,.8),0 0 18px rgba(0,150,255,.55);
+}
+.vkb-key.fn{flex:1.5 1 0;font-size:10px;font-weight:700;letter-spacing:.4px;color:#cfe3f7;background:linear-gradient(180deg,rgba(150,175,210,.22),rgba(120,150,190,.10))}
+.vkb-key.space{flex:4 1 0;font-size:9px;letter-spacing:1px}
+.vkb-key.ret{flex:1.7 1 0;background:linear-gradient(180deg,rgba(0,194,255,.65),rgba(0,110,225,.6));color:#fff}
+.vkb-key.ret.hot{background:linear-gradient(180deg,#25d0ff,#0070e8)}
+
+/* ==========================================================================
+   10.1 АДАПТАЦИЯ ДОКА ПОД УЗКИЙ ГЛАЗ
+   ========================================================================== */
+@media (max-width:620px){
+  .dock-inner{padding:6px 7px;gap:4px;border-radius:22px}
+  .dock-app{width:38px;height:38px;border-radius:11px}
+  .dock-app svg{width:19px;height:19px}
+  .dock-mode{min-width:66px;height:34px}
+  .ds-time{font-size:15px}
+  .ds-meta{font-size:8.5px;gap:4px}
+  .dock-status{min-width:60px}
+  .win-title{font-size:14px}
+  .win-sub{display:none}
+  .win-head{min-height:42px;padding:10px 10px 6px 12px}
+  .win-grab-bottom{margin:0 9px 9px;height:16px}
+  .win-body{padding:2px 10px 0}
+}
+@media (max-width:460px){
+  .dock-app{width:34px;height:34px;border-radius:10px}
+  .dock-app svg{width:17px;height:17px}
+  .dock-apps{gap:0}
+  .dock-mode{min-width:58px;height:31px}
+  .ds-time{font-size:13.5px}
+  .ds-meta .ds-wifi{display:none}
+  .lib-grid{grid-template-columns:repeat(2,1fr)}
+  .calc-out{font-size:30px}
+  .ckey{font-size:16px;border-radius:11px}
+}
+/* Активное окно — тонкая внутренняя обводка */
+.win.focused .win-shell::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  box-shadow:inset 0 0 0 1.2px rgba(120,205,255,.38);
+}
+

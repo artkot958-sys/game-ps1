@@ -1,0 +1,543 @@
+<script>
+"use strict";
+/* ==========================================================================
+   ПРИЛОЖЕНИЯ: Калькулятор · Заметки · Браузер · Библиотека · Галерея
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp, el, esc, SVG, Store } = HSO.util;
+  const S = HSO.state;
+  const W = HSO.const.STORE_KEYS;
+
+  /* Иконки приложений для окна/дока/библиотеки */
+  HSO.appIcons = {
+    calc: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="2.5" width="15" height="19" rx="3"/><rect x="7.5" y="5.5" width="9" height="4" rx="1.2"/><path d="M8 13.5h.01M12 13.5h.01M16 13.5h.01M8 17.5h.01M12 17.5h.01M16 17.5h.01"/></svg>',
+    notes: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h9l4.5 4.5v12.5H6z"/><path d="M14.5 3.5V8H19"/><path d="M8.8 12h7M8.8 15.4h7M8.8 18.4h4"/></svg>',
+    browser: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 4 5.3 4 8.5s-1.4 6.1-4 8.5c-2.6-2.4-4-5.3-4-8.5s1.4-6.1 4-8.5z"/></svg>',
+    library: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
+    gallery: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="8.6" cy="9.6" r="1.6"/><path d="m4 17 5.2-4.6 3.6 3.2 3-2.6L20 17"/></svg>'
+  };
+
+  /* ======================================================================
+     1. КАЛЬКУЛЯТОР
+     ====================================================================== */
+  const Calc = {
+    id: "calc",
+    init(w) {
+      const saved = Store.get(W.calc, { expr: "", out: "0", fresh: false, pendingOp: false });
+      w.state = saved;
+      w.html("[data-content]",
+        '<div class="calc">' +
+          '<div class="calc-screen">' +
+            '<div class="calc-history" data-c-hist>' + esc(saved.expr || "&nbsp;") + "</div>" +
+            '<div class="calc-out" data-c-out>' + esc(saved.out || "0") + "</div>" +
+          "</div>" +
+          '<div class="calc-keys">' +
+            key("AC", "fn", "ac") + key("±", "fn", "neg") + key("%", "fn", "pct") + key("÷", "op", "/") +
+            key("7") + key("8") + key("9") + key("×", "op", "*") +
+            key("4") + key("5") + key("6") + key("−", "op", "-") +
+            key("1") + key("2") + key("3") + key("+", "op", "+") +
+            key("0", "wide") + key(".") + key("=", "eq", "=") +
+          "</div>" +
+        "</div>");
+      this.update(w);
+    },
+    update(w) {
+      const out = w.q(".calc-out");
+      const hist = w.q(".calc-history");
+      const txt = w.state.out || "0";
+      if (out.l) {
+        out.l.textContent = txt;
+        out.l.classList.toggle("small", txt.length > 9 && txt.length <= 13);
+        out.l.classList.toggle("tiny", txt.length > 13);
+      }
+      if (out.r) {
+        out.r.textContent = txt;
+        out.r.classList.toggle("small", txt.length > 9 && txt.length <= 13);
+        out.r.classList.toggle("tiny", txt.length > 13);
+      }
+      const hx = (w.state.expr || "").replace(/\*/g, "×").replace(/\//g, "÷")
+        .replace(/^-/, "−").replace(/ - /g, " − ").replace(/ -/g, " −") || " ";
+      if (hist.l) hist.l.textContent = hx;
+      if (hist.r) hist.r.textContent = hx;
+      Store.set(W.calc, { expr: w.state.expr, out: w.state.out, fresh: !!w.state.fresh, pendingOp: !!w.state.pendingOp });
+    },
+    press(w, k) {
+      const st = w.state;
+      const out = st.out === "" ? "0" : String(st.out);
+      // Поле ввода только что заполнено — следующая цифра заменяет его
+      const fresh = !!st.fresh;
+      if (k === "ac") { st.expr = ""; st.out = "0"; st.fresh = false; this.update(w); return; }
+      if (k === "neg") {
+        if (out.startsWith("-")) st.out = out.slice(1);
+        else if (out !== "0") st.out = "-" + out;
+        st.fresh = false;
+        this.update(w); return;
+      }
+      if (k === "pct" || k === "%") {
+        const v = parseFloat(out) || 0;
+        st.out = String(+(v / 100).toPrecision(12));
+        st.fresh = false;
+        st.pendingOp = false;
+        this.update(w); return;
+      }
+      if (k === "=") { this.evaluate(w); return; }
+      if ("+-*/".indexOf(k) >= 0) {
+        // «12 +» затем «*» → заменяем оператор (второй операнд ещё не введён)
+        let expr;
+        if (!st.expr) {
+          expr = (out || "0") + " " + k + " ";
+        } else if (st.pendingOp) {
+          expr = st.expr.replace(/[+\-*/]\s*$/, k + " ");
+        } else {
+          expr = st.expr + (out || "0") + " " + k + " ";
+        }
+        st.expr = expr;
+        st.out = "0";
+        st.pendingOp = true;
+        st.fresh = false;
+        this.update(w); return;
+      }
+      if (k === ".") {
+        if (fresh) { st.out = "0."; st.fresh = false; st.pendingOp = false; this.update(w); return; }
+        if (out.indexOf(".") >= 0) return;
+        st.out = out + ".";
+        st.fresh = false;
+        st.pendingOp = false;
+        this.update(w); return;
+      }
+      if (/^\d$/.test(k)) {
+        if (fresh) {
+          st.out = k;
+        } else if (out === "0" || out === "0.") {
+          st.out = (out === "0." ? "0." : "") + k;
+        } else {
+          st.out = out + k;
+        }
+        st.fresh = false;
+        st.pendingOp = false;
+        if (st.out.replace(/[-.]/g, "").length > 15) st.out = st.out.slice(0, 16);
+        this.update(w);
+      }
+    },
+    evaluate(w) {
+      const st = w.state;
+      const full = (st.expr || "") + " " + (st.out || "0");
+      const clean = full.replace(/[×÷−]/g, (m) => ({ "×": "*", "÷": "/", "−": "-" }[m] || m));
+      if (!/^[\d\s+\-*/().%]+$/.test(clean)) { st.out = "Ошибка"; this.update(w); return; }
+      let val;
+      try {
+        // Безопасный вычислитель: собственный парсер, без eval
+        val = CalcParser.eval(clean);
+      } catch (e) { val = NaN; }
+      if (!isFinite(val)) { st.out = "Ошибка"; st.expr = ""; this.update(w); return; }
+      let str = String(+val.toPrecision(12));
+      if (str.length > 16) str = val.toExponential(8);
+      st.out = str;
+      st.expr = "";
+      st.fresh = true;      // результат заменяется следующей цифрой
+      st.pendingOp = false;
+      this.update(w);
+    }
+  };
+
+  /* Собственный парсер выражений (без eval) */
+  const CalcParser = {
+    eval(src) {
+      const tokens = this.tokenize(src);
+      let i = 0;
+      const peek = () => tokens[i];
+      const next = () => tokens[i++];
+      function parseExpr() {
+        let v = parseTerm();
+        while (peek() === "+" || peek() === "-") {
+          const op = next();
+          const r = parseTerm();
+          v = op === "+" ? v + r : v - r;
+        }
+        return v;
+      }
+      function parseTerm() {
+        let v = parseFactor();
+        while (peek() === "*" || peek() === "/") {
+          const op = next();
+          const r = parseFactor();
+          v = op === "*" ? v * r : v / r;
+        }
+        return v;
+      }
+      function parseFactor() {
+        let v;
+        const t = peek();
+        if (t === "+") { next(); v = parseFactor(); }
+        else if (t === "-") { next(); v = -parseFactor(); }
+        else if (t === "(") {
+          next();
+          v = parseExpr();
+          if (peek() === ")") next();
+        } else {
+          const num = parseFloat(next());
+          if (!isFinite(num)) throw new Error("bad");
+          v = num;
+        }
+        return v;
+      }
+      const result = parseExpr();
+      if (i < tokens.length) throw new Error("trailing");
+      return result;
+    },
+    tokenize(src) {
+      const out = [];
+      let i = 0;
+      while (i < src.length) {
+        const c = src[i];
+        if (c === " ") { i++; continue; }
+        if (/[0-9.]/.test(c)) {
+          let n = "";
+          while (i < src.length && /[0-9.]/.test(src[i])) n += src[i++];
+          out.push(n);
+          continue;
+        }
+        if ("+-*/()".indexOf(c) >= 0) { out.push(c); i++; continue; }
+        i++;
+      }
+      return out;
+    }
+  };
+
+  function key(label, cls, val) {
+    const v = val == null ? label : val;
+    return '<button class="ckey ' + (cls || "") + '" type="button" data-act="calc:press" data-key="' +
+      esc(v) + '">' + label + "</button>";
+  }
+
+  /* ======================================================================
+     2. ЗАМЕТКИ
+     ====================================================================== */
+  const Notes = {
+    id: "notes",
+    init(w) {
+      w.state.items = Store.get(W.notes, null) || [
+        { id: "n1", text: "Надеть телефон в Cardboard и выровнять линзы", done: false, t: Date.now() - 86400000 },
+        { id: "n2", text: "Проверить трекинг рук: жест «пистолет»", done: false, t: Date.now() - 3600000 },
+        { id: "n3", text: "Перетащить окно за белую полосу Grab Bar", done: false, t: Date.now() - 600000 }
+      ];
+      w.html("[data-content]",
+        '<div class="notes">' +
+          '<div class="notes-toolbar">' +
+            '<input class="ninput" type="text" placeholder="Новая задача…" data-n-input maxlength="180" autocomplete="off">' +
+            '<button class="nbtn primary" type="button" data-act="note:add">' + SVG.plus + " Добавить</button>" +
+            '<button class="nbtn danger" type="button" data-act="note:clear" aria-label="Очистить">' + SVG.trash + "</button>" +
+          "</div>" +
+          '<div class="notes-list" data-n-list></div>' +
+          '<div class="notes-foot"><span data-n-count>0 задач</span><span>Сохраняется на устройстве</span></div>' +
+        "</div>");
+      this.render(w);
+      // Enter в поле ввода
+      const inp = w.q("[data-n-input]");
+      if (inp.l) {
+        inp.l.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); this.add(w); }
+          e.stopPropagation();
+        });
+      }
+    },
+    save(w) { Store.set(W.notes, w.state.items); },
+    add(w) {
+      const inp = w.q("[data-n-input]");
+      const field = inp.l || inp.r;
+      if (!field) return;
+      const text = (field.value || "").trim();
+      if (!text) {
+        field.value = "";
+        HSO.toast.show("Введите текст задачи", "warn", 1600);
+        return;
+      }
+      w.state.items.unshift({ id: HSO.util.uid("n"), text: text, done: false, t: Date.now() });
+      field.value = "";
+      this.save(w);
+      this.render(w);
+      HSO.toast.show("Задача добавлена", "ok", 1400);
+    },
+    clear(w) {
+      if (!w.state.items.length) { HSO.toast.show("Список уже пуст", "info", 1400); return; }
+      w.state.items = [];
+      this.save(w);
+      this.render(w);
+      HSO.toast.show("Список очищен", "ok", 1500);
+    },
+    toggle(w, id) {
+      const it = w.state.items.find((x) => x.id === id);
+      if (!it) return;
+      it.done = !it.done;
+      this.save(w); this.render(w);
+    },
+    remove(w, id) {
+      w.state.items = w.state.items.filter((x) => x.id !== id);
+      this.save(w); this.render(w);
+    },
+    render(w) {
+      const list = w.q("[data-n-list]");
+      const items = w.state.items;
+      const html = items.length
+        ? items.map((n) => {
+            const d = new Date(n.t || Date.now());
+            const ds = d.toLocaleDateString("ru-RU", { day: "2-digit", month: "short" }) + " · " +
+                       d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+            return '<div class="note' + (n.done ? " done" : "") + '" data-note="' + n.id + '">' +
+              '<button class="note-check" type="button" data-act="note:done" data-id="' + n.id + '" aria-label="Готово">' + SVG.check + "</button>" +
+              '<div class="note-main"><div class="note-text">' + esc(n.text) + "</div>" +
+              '<div class="note-meta">' + ds + "</div></div>" +
+              '<button class="note-del" type="button" data-act="note:del" data-id="' + n.id + '" aria-label="Удалить">' + SVG.trash + "</button>" +
+            "</div>";
+          }).join("")
+        : '<div class="notes-empty">' + SVG.note + "<div>Пока нет задач.<br>Добавьте первую — она сохранится.</div></div>";
+      [list.l, list.r].forEach((n) => { if (n) n.innerHTML = html; });
+      const cnt = items.filter((x) => !x.done).length + " / " + items.length + " задач";
+      w.both("[data-n-count]", (n) => { n.textContent = cnt; });
+    }
+  };
+
+  /* ======================================================================
+     3. БРАУЗЕР / МЕДИА
+     ====================================================================== */
+  const Browser = {
+    id: "browser",
+    HOME_HTML:
+      '<div class="bplaceholder">' +
+        '<div class="bp-logo">' + SVG.globe + "</div>" +
+        "<h4>Meta Quest Browser</h4>" +
+        "<p>Введите адрес или поисковый запрос в строке сверху.<br>Многие сайты запрещают встраивание — тогда откройте их во вкладке.</p>" +
+      "</div>",
+    init(w) {
+      const saved = Store.get(W.browser, { url: "" });
+      w.state.url = saved.url || "";
+      w.html("[data-content]",
+        '<div class="browser">' +
+          '<div class="browser-bar">' +
+            '<button class="bbtn" type="button" data-act="br:back" aria-label="Назад">' + SVG.back + "</button>" +
+            '<button class="bbtn" type="button" data-act="br:fwd" aria-label="Вперёд">' + SVG.fwd + "</button>" +
+            '<div class="burl-wrap"><span class="lock">' + SVG.lock + "</span>" +
+              '<input class="burl" type="text" data-b-input inputmode="url" autocomplete="off" ' +
+              'placeholder="Поиск или адрес сайта" ' +
+              'value="' + esc(w.state.url) + '">' +
+            "</div>" +
+            '<button class="bbtn" type="button" data-act="br:go" aria-label="Перейти">' + SVG.fwd + "</button>" +
+            '<button class="bbtn" type="button" data-act="br:reload" aria-label="Обновить">' + SVG.reload + "</button>" +
+          "</div>" +
+          '<div class="bshortcuts">' +
+            '<button class="bshortcut" type="button" data-act="br:quick" data-url="https://www.wikipedia.org"><span class="bico">W</span>Wikipedia</button>' +
+            '<button class="bshortcut" type="button" data-act="br:quick" data-url="https://www.bing.com"><span class="bico">B</span>Bing</button>' +
+            '<button class="bshortcut" type="button" data-act="br:quick" data-url="https://developer.mozilla.org"><span class="bico">M</span>MDN</button>' +
+            '<button class="bshortcut" type="button" data-act="br:vid" data-url="https://cdn.pixabay.com/video/2023/09/04/179021-862336430_large.mp4"><span class="bico">▶</span>Видео</button>' +
+            '<button class="bshortcut" type="button" data-act="br:tab"><span class="bico">↗</span>В новой вкладке</button>' +
+          "</div>" +
+          '<div class="bview" data-b-view>' +
+            '<div class="bloading"><div class="spinner"></div></div>' +
+            '<div class="bstatus" data-b-status>Готово</div>' +
+          "</div>" +
+        "</div>");
+      const view = w.q("[data-b-view]");
+      [view.l, view.r].forEach((n) => { if (n) n.innerHTML = this.HOME_HTML; });
+      const inp = w.q("[data-b-input]");
+      if (inp.l) {
+        inp.l.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); this.navigate(w, inp.l.value); }
+          e.stopPropagation();
+        });
+      }
+      if (w.state.url) setTimeout(() => this.navigate(w, w.state.url, true), 60);
+    },
+    status(w, text) {
+      w.both("[data-b-status]", (n) => { n.textContent = text; });
+    },
+    normalize(q) {
+      const s = String(q || "").trim();
+      if (!s) return "";
+      if (/^https?:\/\//i.test(s)) return s;
+      if (/^[\w-]+(\.[\w-]+)+([/?#].*)?$/.test(s)) return "https://" + s;
+      return "https://www.bing.com/search?q=" + encodeURIComponent(s);
+    },
+    navigate(w, q, silent) {
+      const url = this.normalize(q);
+      if (!url) return;
+      w.state.url = url;
+      Store.set(W.browser, { url: url });
+      const inp = w.q("[data-b-input]");
+      if (inp.l) inp.l.value = url;
+      this.status(w, "Загрузка…");
+      const view = w.q("[data-b-view]");
+      const loading = w.q(".bloading");
+      const frameHtml =
+        '<iframe data-b-frame referrerpolicy="no-referrer" allow="fullscreen; autoplay; encrypted-media" ' +
+        'sandbox="allow-scripts allow-same-origin allow-forms allow-popups" src="' + esc(url) + '"></iframe>' +
+        '<div class="bloading"><div class="spinner"></div></div>' +
+        '<div class="bstatus" data-b-status>Загрузка…</div>';
+      [view.l, view.r].forEach((n) => {
+        if (!n) return;
+        n.classList.add("loading");
+        n.innerHTML = frameHtml;
+      });
+      // Если iframe заблокирован (X-Frame-Options), срабатывает таймаут-обработчик
+      clearTimeout(w.state._navT);
+      w.state._navT = setTimeout(() => {
+        [view.l, view.r].forEach((n) => { if (n) n.classList.remove("loading"); });
+        this.status(w, "Многие сайты блокируют встраивание — откройте во вкладке");
+        if (!silent) HSO.toast.show("Если сайт не открылся — нажмите «В новой вкладке»", "info", 3200);
+      }, 4200);
+      w.state.history = w.state.history || [];
+      w.state.history.push(url);
+    },
+    openTab(w) {
+      const url = w.state.url || "https://www.bing.com";
+      const a = document.createElement("a");
+      a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      document.body.appendChild(a); a.click();
+      setTimeout(() => a.remove(), 10);
+      HSO.toast.show("Открыто во внешней вкладке", "ok", 1800);
+    },
+    video(w, url) {
+      w.state.url = url;
+      const view = w.q("[data-b-view]");
+      const html =
+        '<video src="' + esc(url) + '" controls playsinline preload="metadata"></video>' +
+        '<div class="bstatus" data-b-status>Видео · ' + esc(url.split("/").pop()) + "</div>";
+      [view.l, view.r].forEach((n) => {
+        if (!n) return;
+        n.classList.remove("loading");
+        n.innerHTML = html;
+        const v = n.querySelector("video");
+        if (v) {
+          v.autoplay = false;
+          v.addEventListener("error", () => {
+            n.innerHTML = this.HOME_HTML;
+            HSO.toast.show("Видео не загрузилось (CORS/сеть)", "err", 2600);
+          });
+        }
+      });
+      const inp = w.q("[data-b-input]");
+      if (inp.l) inp.l.value = url;
+      this.status(w, "Медиаплеер");
+    },
+    back(w) {
+      const h = w.state.history || [];
+      h.pop();
+      const prev = h.pop();
+      if (prev) this.navigate(w, prev, true);
+      else this.home(w);
+    },
+    home(w) {
+      const view = w.q("[data-b-view]");
+      [view.l, view.r].forEach((n) => { if (n) { n.classList.remove("loading"); n.innerHTML = this.HOME_HTML; } });
+      this.status(w, "Готово");
+      w.state.url = "";
+    }
+  };
+
+  /* ======================================================================
+     4. БИБЛИОТЕКА ПРИЛОЖЕНИЙ
+     ====================================================================== */
+  const Library = {
+    id: "library",
+    init(w) {
+      const order = Store.get(W.layout, HSO.const.DEFAULT_LAYOUT);
+      w.state.order = order.filter((id) => HSO.apps[id]);
+      if (w.state.order.length < 5) {
+        HSO.const.DEFAULT_LAYOUT.forEach((id) => {
+          if (w.state.order.indexOf(id) < 0) w.state.order.push(id);
+        });
+      }
+      this.render(w);
+    },
+    render(w) {
+      const cards = w.state.order.map((id) => {
+        const a = HSO.apps[id];
+        return '<button class="lib-card" type="button" data-act="lib:open" data-app="' + id + '" ' +
+          'style="--c1:' + a.color[0] + ";--c2:" + a.color[1] + '">' +
+          '<span class="lc-ico">' + (HSO.appIcons[id] || SVG.globe) + "</span>" +
+          '<span class="lc-name">' + esc(a.name) + "</span>" +
+        "</button>";
+      }).join("");
+      w.html("[data-content]",
+        '<div class="library">' +
+          '<div class="lib-head"><span class="lib-title">Все приложения</span>' +
+            '<span class="lib-count">' + w.state.order.length + " шт.</span></div>" +
+          '<div class="lib-grid" data-scroll-key="lib">' + cards + "</div>" +
+        "</div>");
+    }
+  };
+
+  /* ======================================================================
+     5. ГАЛЕРЕЯ / МЕДИА
+     ====================================================================== */
+  const Gallery = {
+    id: "gallery",
+    init(w) {
+      w.state.media = w.state.media || [];
+      w.html("[data-content]",
+        '<div class="library">' +
+          '<div class="lib-head"><span class="lib-title">Галерея и медиа</span>' +
+            '<span class="lib-count" data-g-count>0 файлов</span></div>' +
+          '<div class="notes-toolbar">' +
+            '<button class="nbtn primary" type="button" data-act="gal:pick">' + SVG.plus + " Добавить медиа</button>" +
+            '<button class="nbtn" type="button" data-act="gal:clear">' + SVG.trash + " Очистить</button>" +
+          "</div>" +
+          '<div class="lib-grid" data-g-grid data-scroll-key="gal"></div>' +
+        "</div>");
+      this.render(w);
+    },
+    render(w) {
+      const grid = w.q("[data-g-grid]");
+      const items = w.state.media || [];
+      const html = items.length
+        ? items.map((m, i) =>
+            '<button class="lib-card" type="button" data-act="gal:open" data-idx="' + i + '" style="--c1:#a45cff;--c2:#5a2bd0">' +
+              '<span class="lc-ico" style="background:#0b1020;overflow:hidden;padding:0">' +
+                (m.kind === "video"
+                  ? '<video src="' + esc(m.url) + '" muted playsinline style="width:100%;height:100%;object-fit:cover"></video>'
+                  : '<img src="' + esc(m.url) + '" alt="" style="width:100%;height:100%;object-fit:cover">') +
+              "</span>" +
+              '<span class="lc-name">' + esc(m.name) + "</span>" +
+            "</button>").join("")
+        : '<div class="notes-empty" style="grid-column:1/-1">' + SVG.photo +
+          "<div>Добавьте фото или видео с устройства.<br>Они отобразятся в пространственных окнах.</div></div>";
+      [grid.l, grid.r].forEach((n) => { if (n) n.innerHTML = html; });
+      w.both("[data-g-count]", (n) => { n.textContent = items.length + " файлов"; });
+    },
+    addFiles(w, files) {
+      if (!files || !files.length) return;
+      Array.prototype.forEach.call(files, (f) => {
+        const kind = /^video\//.test(f.type) ? "video" : "image";
+        w.state.media.push({ url: URL.createObjectURL(f), kind: kind, name: f.name.slice(0, 22), type: f.type });
+      });
+      this.render(w);
+      HSO.toast.show("Добавлено файлов: " + files.length, "ok", 1600);
+    },
+    open(w, idx) {
+      const m = w.state.media[idx];
+      if (!m) return;
+      // мини-просмотр встроен в окно через отдельный оверлей
+      const overlay = el("div", "bview");
+      overlay.style.cssText = "position:absolute;inset:0;z-index:5;border-radius:14px;overflow:hidden;background:#000";
+      overlay.innerHTML =
+        (m.kind === "video"
+          ? '<video src="' + esc(m.url) + '" controls autoplay playsinline style="position:absolute;inset:0;width:100%;height:100%"></video>'
+          : '<img src="' + esc(m.url) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain">') +
+        '<button class="bbtn" type="button" data-act="gal:close" style="position:absolute;top:8px;right:8px;z-index:6">' + SVG.close + "</button>";
+      [w.leftNode, w.rightNode].forEach((n) => {
+        if (!n) return;
+        const body = n.querySelector(".win-body");
+        if (body) {
+          const old = body.querySelector("[data-gal-ov]");
+          if (old) old.remove();
+          overlay.setAttribute("data-gal-ov", "");
+          body.appendChild(overlay.cloneNode(true));
+        }
+      });
+    }
+  };
+
+  HSO.appRegistry = { calc: Calc, notes: Notes, browser: Browser, library: Library, gallery: Gallery };
+  HSO.calc = Calc; HSO.notes = Notes; HSO.browser = Browser; HSO.gallery = Gallery;
+})();
+</script>

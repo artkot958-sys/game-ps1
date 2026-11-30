@@ -1,0 +1,118 @@
+/* ==========================================================================
+   16. АДАПТИВ И СЛУЖЕБНЫЕ КЛАССЫ
+   ========================================================================== */
+@media (max-width:520px){
+  .dock-inner{padding:6px 7px;gap:4px;border-radius:22px}
+  .dock-app{width:38px;height:38px;border-radius:11px}
+  .dock-app svg{width:19px;height:19px}
+  .dock-mode{min-width:66px;height:34px}
+  .ds-time{font-size:15px}
+  .ds-meta{font-size:8.5px;gap:4px}
+  .dock-status{min-width:60px}
+  .start-card{padding:22px 18px 18px;border-radius:26px}
+  .start-h1{font-size:24px}
+  .vkb-key{height:29px}
+}
+@media (max-height:420px){
+  .start-logo{width:56px;height:56px;margin-bottom:8px;border-radius:17px}
+  .start-logo svg{width:34px;height:34px}
+  .start-h1{font-size:22px}
+  .start-sub{margin-bottom:12px;font-size:11.5px}
+  .btn-launch{height:46px;font-size:14px}
+  .btn-download{height:41px;font-size:12.5px}
+  .start-checks{display:none}
+  .start-tips{padding:8px 10px}
+  .start-tips li{font-size:10px}
+}
+.rot-warn{
+  position:fixed;inset:0;z-index:300;display:none;
+  align-items:center;justify-content:center;flex-direction:column;gap:12px;
+  background:rgba(3,5,10,.94);text-align:center;padding:26px;
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+}
+.rot-warn.on{display:flex}
+.rot-warn svg{width:56px;height:56px;color:#5cc8ff;animation:rotNudge 2.4s var(--ease) infinite}
+@keyframes rotNudge{0%,60%,100%{transform:rotate(0)}30%,45%{transform:rotate(90deg)}}
+.rot-warn h4{margin:0;font-size:16px;font-weight:600}
+.rot-warn p{margin:0;font-size:12.5px;color:var(--text-dim);max-width:280px;line-height:1.5}
+
+.body-lock{overflow:hidden!important;position:fixed!important;width:100%!important;height:100%!important}
+
+/* Дебаг-сетка калибровки */
+.calib-grid{
+  position:absolute;inset:0;z-index:45;pointer-events:none;display:none;
+  background-image:
+    linear-gradient(rgba(0,255,200,.14) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,255,200,.14) 1px,transparent 1px);
+  background-size:40px 40px;
+}
+.calib-grid.on{display:block}
+.calib-cross{
+  position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;
+  border:1px solid rgba(0,255,200,.5);border-radius:50%;
+}
+.calib-cross::before,.calib-cross::after{
+  content:"";position:absolute;background:rgba(0,255,200,.5);
+}
+.calib-cross::before{left:50%;top:-8px;bottom:-8px;width:1px}
+.calib-cross::after{top:50%;left:-8px;right:-8px;height:1px}
+
+/* Анимация появления окон */
+@keyframes winPop{
+  0%{opacity:0;transform:translateZ(-260px) scale(.82)}
+  60%{opacity:1}
+  100%{opacity:1;transform:translateZ(0) scale(1)}
+}
+.win.pop{animation:winPop .5s var(--ease-out) both}
+.win.closing{opacity:0!important;transition:opacity .3s var(--ease),transform .3s var(--ease)}
+@keyframes winClose{
+  to{opacity:0;transform:translateZ(-180px) scale(.88)}
+}
+
+/* Салют-вспышка при клике */
+.flash{
+  position:absolute;z-index:38;pointer-events:none;border-radius:50%;
+  width:10px;height:10px;margin:-5px 0 0 -5px;
+  border:2px solid rgba(180,240,255,.95);
+  animation:flashOut .5s var(--ease-out) forwards;
+}
+@keyframes flashOut{
+  from{opacity:1;transform:scale(.4)}
+  to{opacity:0;transform:scale(6)}
+}
+
+/* Индикатор FPS-графика */
+.perf{display:none}
+
+/* ==========================================================================
+   16.1 АДАПТАЦИЯ ПОД APK-ВЕБВЬЮ И СЛАБЫЕ GPU
+   ========================================================================== */
+html.in-app .btn-download{display:none}
+html.in-app .start-card{max-width:430px}
+html.low-gpu .eye-grain{display:none}
+html.low-gpu .nebula{filter:blur(26px)}
+html.low-gpu .win-shell,
+html.low-gpu .dock-inner,
+html.low-gpu .vkb{-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3)}
+html.low-gpu .stars{opacity:.55}
+
+/* Портрет в APK: ОС всё равно рисуется стерео, предупреждение не блокирует */
+html.in-app .rot-warn{background:rgba(3,5,10,.55);pointer-events:none;justify-content:flex-end;padding-bottom:16vh}
+html.in-app .rot-warn.on{display:flex}
+html.in-app .rot-warn *{pointer-events:none}
+
+/* На ПК (предпросмотр без телефона) — подсказка и увеличенный док */
+html.desktop .start-sub::after{
+  content:" Открыто на компьютере: панорама датчиков недоступна, управляйте мышью и клавишами 1–5, V — режим.";
+  color:#7fd4ff;
+}
+html.desktop .eye{max-width:none}
+html.desktop .dock{max-width:560px}
+
+/* Уважаем настройки ОС */
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
+</style>
+</head>
+<body>

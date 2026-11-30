@@ -1,0 +1,107 @@
+<script>
+"use strict";
+/* ==========================================================================
+   РЕЗЕРВНЫЙ РЕЖИМ БЕЗ MEDIAPIPE
+   Если движок трекинга недоступен (офлайн, CORS, старый WebView),
+   указатель ведёт себя как «взгляд»: направление наклона головы.
+   Так система остаётся полностью управляемой без камеры и без CDN.
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp, lerp } = HSO.util;
+  const S = HSO.state;
+
+  const Gaze = {
+    enabled: false,
+    x: 0,
+    y: 0,
+    deadzone: 2.2,
+
+    start() {
+      if (this.enabled) return;
+      this.enabled = true;
+      // Стартовое положение — центр
+      this.x = (HOOK_EYE_W() || 400) / 2;
+      this.y = (HOOK_EYE_H() || 300) / 2;
+      HSO.toast.show("Резервный режим: наводите взглядом", "info", 3400);
+    },
+
+    stop() { this.enabled = false; },
+
+    update(dt) {
+      if (!this.enabled) return;
+      const eye = HSO.eyes.left;
+      if (!eye) return;
+      const r = eye.getBoundingClientRect();
+      const s = S.sensor;
+      const yaw = s.yawS || 0;
+      const pitch = s.pitchS || 0;
+      if (Math.abs(yaw) < this.deadzone && Math.abs(pitch) < this.deadzone) return;
+      // Чем сильнее поворот головы — тем дальше курсор
+      const nx = clamp((yaw / 34) * r.width * 0.42, -r.width * 0.45, r.width * 0.45);
+      const ny = clamp((pitch / 26) * r.height * 0.40, -r.height * 0.42, r.height * 0.42);
+      const tx = r.width / 2 + nx;
+      const ty = r.height / 2 + ny;
+      const k = clamp(1 - Math.exp(-6 * (dt || 0.016)), 0.02, 0.4);
+      this.x = lerp(this.x, tx, k);
+      this.y = lerp(this.y, ty, k);
+
+      // Публикуем точку как «руку» — переиспользуем весь механизм указателя
+      HSO.pointer.screen.x = this.x;
+      HSO.pointer.screen.y = this.y;
+      HSO.eyes.both("[data-ptr]").forEach((p) => {
+        p.classList.add("on");
+        p.style.transform = "translate3d(" + this.x.toFixed(1) + "px," + this.y.toFixed(1) + "px,0)";
+      });
+      if (!document.elementFromPoint) return;
+      const el = document.elementFromPoint(r.left + this.x, r.top + this.y);
+      if (el) HSO.pointer.updateHover(el, null);
+    },
+
+    /** Клик по точке взгляда — удержание головой (или по тапу) */
+    fire() {
+      const eye = HSO.eyes.left;
+      if (!eye) return;
+      const r = eye.getBoundingClientRect();
+      if (!document.elementFromPoint) return;
+      const el = document.elementFromPoint(r.left + this.x, r.top + this.y);
+      if (!el) return;
+      const actionEl = el.closest ? el.closest("[data-act]") : null;
+      if (actionEl) HSO.actions.run(actionEl);
+      else if (el.click) el.click();
+      HSO.ui.flash(this.x, this.y, true);
+    }
+  };
+
+  function HOOK_EYE_W() {
+    const e = HSO.eyes.left;
+    return e ? e.getBoundingClientRect().width : 0;
+  }
+  function HOOK_EYE_H() {
+    const e = HSO.eyes.left;
+    return e ? e.getBoundingClientRect().height : 0;
+  }
+
+  /* Автовключение, если трекинг рук не поднялся за 9 секунд после старта ОС */
+  const autoTimer = setInterval(() => {
+    if (!S.started) return;
+    if (S.handsReady) { clearInterval(autoTimer); return; }
+    if (!S.camera.ready) return;   // ждём камеру/разрешение
+    clearInterval(autoTimer);
+    if (!S.handsReady) Gaze.start();
+  }, 3000);
+
+  // Выключить взгляд, если рука появилась
+  const handWatcher = setInterval(() => {
+    if (Gaze.enabled && S.handVisible) Gaze.stop();
+  }, 800);
+
+  // «Выстрел» взглядом: второе удержание-кивок тяжело отличить,
+  // поэтому клик — двойное касание по экрану в режиме взгляда.
+  document.addEventListener("dblclick", () => {
+    if (Gaze.enabled) Gaze.fire();
+  });
+
+  HSO.gaze = Gaze;
+})();
+</script>

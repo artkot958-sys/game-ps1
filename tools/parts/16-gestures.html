@@ -1,0 +1,197 @@
+<script>
+"use strict";
+/* ==========================================================================
+   ЖЕСТЫ — «пистолет», pinch/trigger, удержание (drag), кулак.
+   Геометрия считается по 21 landmark MediaPipe Hands в координатах кадра.
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp, lerp } = HSO.util;
+  const S = HSO.state;
+  const LM = {
+    WRIST: 0, THUMB_CMC: 1, THUMB_MCP: 2, THUMB_IP: 3, THUMB_TIP: 4,
+    INDEX_MCP: 5, INDEX_PIP: 6, INDEX_DIP: 7, INDEX_TIP: 8,
+    MIDDLE_MCP: 9, MIDDLE_PIP: 10, MIDDLE_DIP: 11, MIDDLE_TIP: 12,
+    RING_MCP: 13, RING_PIP: 14, RING_DIP: 15, RING_TIP: 16,
+    PINKY_MCP: 17, PINKY_PIP: 18, PINKY_DIP: 19, PINKY_TIP: 20
+  };
+
+  function d(a, b) {
+    const dx = a.x - b.x, dy = a.y - b.y;
+    return Math.hypot(dx, dy);
+  }
+  function angle(a, b, c) {
+    // угол ABC в градусах
+    const v1x = a.x - b.x, v1y = a.y - b.y;
+    const v2x = c.x - b.x, v2y = c.y - b.y;
+    const n1 = Math.hypot(v1x, v1y) || 1e-6;
+    const n2 = Math.hypot(v2x, v2y) || 1e-6;
+    const cos = clamp((v1x * v2x + v1y * v2y) / (n1 * n2), -1, 1);
+    return (Math.acos(cos) * 180) / Math.PI;
+  }
+  /** Согнут ли палец: угол в PIP < порога и кончик ближе к запястью */
+  function fingerCurled(lms, tipI, pipI, mcpI) {
+    const a = angle(lms[mcpI], lms[pipI], lms[tipI]);
+    const wrist = lms[LM.WRIST];
+    const near = d(lms[tipI], wrist) < d(lms[pipI], wrist) * 1.32;
+    return a < 135 || near;
+  }
+
+  const Gestures = {
+    // сглаженные значения
+    s: {
+      pinch: 0, gun: 0, open: 0, fist: 0, spread: 0
+    },
+    lastG: null,
+    state: {
+      pinching: false,
+      pinchStart: 0,
+      pinchTime: 0,
+      lastRelease: 0,
+      gunHeld: 0,
+      clicks: 0,
+      lastClick: 0,
+      cooldown: 0
+    },
+    thresholds: {
+      pinchOn: 0.30,     // нормализованное расстояние большой↔указательный
+      pinchOff: 0.46,
+      pinchFastPx: 0.14, // быстрое сведение (доля ширины кисти)
+      minClickInterval: 190
+    },
+
+    /** Полный анализ жеста для текущего кадра */
+    analyze(lms, handed) {
+      const th = this.thresholds;
+      const wrist = lms[LM.WRIST];
+      const midMcp = lms[LM.MIDDLE_MCP];
+      // Масштаб кисти — устойчив к расстоянию до камеры
+      const handSize = Math.max(1e-4, d(wrist, midMcp) + d(midMcp, lms[LM.INDEX_MCP]) * 0.6);
+      const N = (v) => v / handSize;
+
+      const thumbTip = lms[LM.THUMB_TIP];
+      const thumbMcp = lms[LM.THUMB_MCP];
+      const indexTip = lms[LM.INDEX_TIP];
+      const indexPip = lms[LM.INDEX_PIP];
+      const indexMcp = lms[LM.INDEX_MCP];
+
+      // --- pinch: большой ↔ указательный (landmarks 4 и 6/8) ---
+      const dTipTip = N(d(thumbTip, indexTip));
+      const dTipPip = N(d(thumbTip, indexPip));
+      const dTip6 = N(d(thumbTip, lms[LM.INDEX_PIP]));
+      const pinchDist = Math.min(dTipTip, dTipPip * 1.08, dTip6 * 1.08);
+
+      const rawPinch = clamp(1 - (pinchDist - th.pinchOn) / (th.pinchOff - th.pinchOn), 0, 1);
+      this.s.pinch = lerp(this.s.pinch, rawPinch, this.state.pinching ? 0.65 : 0.4);
+
+      // --- «пистолет»: указательный вытянут, большой отведён ~90°, прочие согнуты ---
+      const indexExt = N(d(indexTip, wrist)) > N(d(indexPip, wrist)) * 1.18 &&
+                       angle(indexMcp, indexPip, indexTip) > 148;
+      const middleCurl = fingerCurled(lms, LM.MIDDLE_TIP, LM.MIDDLE_PIP, LM.MIDDLE_MCP);
+      const ringCurl = fingerCurled(lms, LM.RING_TIP, LM.RING_PIP, LM.RING_MCP);
+      const pinkyCurl = fingerCurled(lms, LM.PINKY_TIP, LM.PINKY_PIP, LM.PINKY_MCP);
+
+      // большой палец: отведён в сторону ≈90° к указательному
+      const thumbAngle = angle(thumbTip, thumbMcp, indexMcp);   // угол «большой-указательный»
+      const thumbOut = thumbAngle > 42 || N(d(thumbTip, indexMcp)) > 0.92;
+
+      const rawGun = (indexExt && middleCurl && ringCurl && pinkyCurl && (thumbOut || this.s.pinch > 0.25)) ? 1 : 0;
+      // Быстрое «срабатывание», плавное отпускание — отзывчиво, но без дребезга
+      this.s.gun = lerp(this.s.gun, rawGun, rawGun > this.s.gun ? 0.62 : 0.22);
+
+      // --- ладонь / кулак (для диагностики) ---
+      const extCount = [indexExt,
+        !middleCurl, !ringCurl, !pinkyCurl].filter(Boolean).length;
+      this.s.open = lerp(this.s.open, extCount >= 4 ? 1 : 0, 0.3);
+      this.s.fist = lerp(this.s.fist, extCount === 0 ? 1 : 0, 0.3);
+      this.s.spread = lerp(this.s.spread, clamp(N(d(indexTip, lms[LM.PINKY_TIP])) * 0.8, 0, 1), 0.25);
+
+      // Классификация
+      let name = "open";
+      if (this.s.pinch > 0.62) name = "pinch";
+      else if (this.s.gun > 0.55) name = "gun";
+      else if (this.s.fist > 0.6) name = "fist";
+      else if (indexExt && !middleCurl) name = "point";
+      else if (extCount >= 3) name = "open";
+
+      // Триггер клика: порог с гистерезисом + «быстрота» сведения
+      const st = this.state;
+      const t = performance.now();
+      let pinching = st.pinching;
+      const fast = (pinchDist < th.pinchFastPx) || (this.s.pinch > 0.78);
+      if (!pinching && pinchDist < th.pinchOn && fast) {
+        pinching = true;
+        st.pinchStart = t;
+        st.pinchTime = 0;
+      } else if (!pinching && pinchDist < th.pinchOn * 0.72) {
+        pinching = true;
+        st.pinchStart = t;
+      } else if (pinching && pinchDist > th.pinchOff) {
+        pinching = false;
+        st.lastRelease = t;
+      }
+      if (pinching) st.pinchHeld = t - st.pinchStart;
+      st.pinching = pinching;
+      st.gunHeld = this.s.gun > 0.5 ? st.gunHeld + 1 : 0;
+
+      // Клик — на «сведении» (в момент перехода false→true), с кулдауном
+      let clicked = false;
+      if (pinching && !st._wasPinch && (t - st.lastClick) > th.minClickInterval) {
+        clicked = true;
+        st.lastClick = t;
+        st.clicks++;
+      }
+      st._wasPinch = pinching;
+
+      // «Выстрел» — жест пистолет + резкое сведение в первые ~220 мс
+      const gunFire = clicked && st.gunHeld > 0;
+
+      if (name === "pinch" && !pinching) name = "gun";
+      if (pinching && (this.s.gun > 0.35 || indexExt)) name = "pinch";
+
+      return {
+        name: name,
+        raw: {
+          pinchDist: pinchDist,
+          indexExt: indexExt,
+          thumbAngle: thumbAngle,
+          thumbOut: thumbOut,
+          middleCurl: middleCurl,
+          ringCurl: ringCurl,
+          pinkyCurl: pinkyCurl,
+          extCount: extCount,
+          handSize: handSize
+        },
+        pinching: pinching,
+        pinchProgress: this.s.pinch,
+        clicked: clicked,
+        gunFire: gunFire,
+        gunScore: this.s.gun,
+        held: pinching ? (t - st.pinchStart) : 0,
+        handed: handed,
+        tip: { x: indexTip.x, y: indexTip.y, z: indexTip.z || 0 },
+        thumbTip: { x: thumbTip.x, y: thumbTip.y },
+        wrist: { x: wrist.x, y: wrist.y }
+      };
+    },
+
+    /** Кадровый колбэк: обновляет указатель и логику удержания */
+    onFrame(lms, g) {
+      this.lastG = g || null;
+      const P = HSO.pointer;
+      if (!P) return;
+      if (!lms || !g) { P.setActive(false); return; }
+      P.feed(g);
+    },
+
+    reset() {
+      this.state.pinching = false;
+      this.state._wasPinch = false;
+      this.s.pinch = 0;
+    }
+  };
+
+  HSO.gestures = Gestures;
+  HSO.gestureMath = { d: d, angle: angle };
+})();
+</script>

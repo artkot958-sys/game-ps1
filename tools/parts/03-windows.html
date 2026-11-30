@@ -1,0 +1,201 @@
+/* ==========================================================================
+   4. ПРОСТРАНСТВЕННЫЙ СЛОЙ ОКОН (3D)
+   ========================================================================== */
+.space3d{
+  position:absolute;inset:0;z-index:20;
+  perspective:1250px;
+  perspective-origin:50% 46%;
+  transform-style:preserve-3d;
+  pointer-events:none;
+  overflow:hidden;
+}
+.space3d .world{
+  /* Начало координат мира — ЦЕНТР глаза: окна позиционируются
+     симметрично относительно точки взгляда. */
+  position:absolute;left:50%;top:50%;
+  width:0;height:0;
+  transform-style:preserve-3d;
+  will-change:transform;
+}
+
+/* --- 4.1 Окно --- */
+.win{
+  position:absolute;left:0;top:0;
+  width:var(--win-w,440px);height:var(--win-h,320px);
+  transform-style:preserve-3d;
+  transform-origin:50% 50%;
+  will-change:transform;
+  pointer-events:auto;
+  opacity:0;
+  transition:opacity .42s var(--ease);
+  contain:layout style;
+}
+.win.alive{opacity:1}
+.win.dragging{transition:none}
+.win.dragging .win-shell{box-shadow:0 40px 90px rgba(0,0,0,.65),0 0 0 1px rgba(0,190,255,.55),0 0 44px rgba(0,150,255,.30)}
+.win.minimized{opacity:0;pointer-events:none;transform-origin:50% 100%}
+
+.win-shell{
+  position:absolute;inset:0;
+  display:flex;flex-direction:column;
+  border-radius:var(--radius-xl);
+  background:
+    linear-gradient(180deg,rgba(30,38,54,.72) 0%,rgba(14,19,29,.78) 42%,rgba(10,14,22,.86) 100%);
+  border:1px solid var(--hairline-strong);
+  box-shadow:
+    0 30px 70px rgba(0,0,0,.55),
+    0 2px 0 rgba(255,255,255,.10) inset,
+    0 0 0 1px rgba(0,0,0,.35);
+  -webkit-backdrop-filter:blur(26px) saturate(1.5);
+  backdrop-filter:blur(26px) saturate(1.5);
+  overflow:hidden;
+  transform:translateZ(0);
+}
+.win-shell::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(160deg,rgba(255,255,255,.13),rgba(255,255,255,0) 42%);
+  opacity:.7;
+}
+.win-glow{
+  position:absolute;inset:-2px;border-radius:calc(var(--radius-xl) + 2px);pointer-events:none;z-index:-1;
+  background:conic-gradient(from 180deg,rgba(0,129,251,.55),rgba(0,194,255,.16),rgba(120,0,255,.34),rgba(0,129,251,.55));
+  filter:blur(18px);opacity:.35;transition:opacity .3s var(--ease);
+}
+.win.focused .win-glow{opacity:.78}
+.win.hovered .win-shell{border-color:rgba(120,205,255,.72);box-shadow:0 32px 74px rgba(0,0,0,.6),0 0 0 1px rgba(90,195,255,.5),0 0 40px rgba(0,150,255,.26)}
+
+/* Заголовок */
+.win-head{
+  position:relative;flex:0 0 auto;
+  display:flex;align-items:center;gap:10px;
+  padding:14px 14px 8px 16px;
+  min-height:50px;
+}
+.win-ico{
+  width:28px;height:28px;border-radius:9px;flex:0 0 auto;
+  display:grid;place-items:center;
+  background:linear-gradient(150deg,rgba(0,129,251,.95),rgba(0,80,200,.75));
+  box-shadow:0 4px 14px rgba(0,110,255,.42),inset 0 1px 0 rgba(255,255,255,.4);
+}
+.win-ico svg{width:17px;height:17px}
+.win-title{
+  flex:1 1 auto;min-width:0;
+  font-size:15.5px;font-weight:600;letter-spacing:.2px;color:#f2f7ff;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.win-sub{font-size:11px;font-weight:500;color:var(--text-faint);letter-spacing:.3px;margin-top:1px}
+.win-tools{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.win-btn{
+  width:32px;height:32px;border-radius:50%;
+  display:grid;place-items:center;
+  background:rgba(255,255,255,.07);
+  border:1px solid rgba(255,255,255,.08);
+  color:rgba(235,244,255,.86);
+  transition:background var(--dur-fast),transform var(--dur-fast),box-shadow var(--dur-fast),color var(--dur-fast);
+}
+.win-btn svg{width:15px;height:15px}
+.win-btn:hover,.win-btn.hot{background:rgba(0,129,251,.30);color:#fff;box-shadow:0 0 0 1px rgba(120,200,255,.6),0 0 18px rgba(0,140,255,.55);transform:scale(1.06)}
+.win-btn.close:hover,.win-btn.close.hot{background:rgba(255,72,92,.34);box-shadow:0 0 0 1px rgba(255,120,135,.7),0 0 18px rgba(255,60,90,.5)}
+
+.win-tools .win-btn.rotate{width:27px;height:27px;opacity:.72}
+.win-tools .win-btn.rotate svg{width:13px;height:13px}
+.win-tools .win-btn.rotate:hover,.win-tools .win-btn.rotate.hot{opacity:1}
+/* На очень узких окнах кнопки поворота уступают место заголовку */
+@media (max-width:360px){
+  .win-tools .win-btn.rotate{display:none}
+}
+
+/* Grab Bar — верхняя */
+.win-grab-top{
+  position:relative;flex:0 0 auto;height:var(--grab-h);
+  margin:0 12px 2px;
+  display:flex;align-items:center;justify-content:center;gap:4px;
+  border-radius:99px;
+  background:rgba(255,255,255,.10);
+  border:1px solid rgba(255,255,255,.07);
+  transition:background var(--dur-fast),box-shadow var(--dur-fast),height var(--dur-fast);
+  touch-action:none;
+}
+.win-grab-top .dot{width:16px;height:2px;border-radius:2px;background:rgba(255,255,255,.34)}
+.win-grab-top:hover,.win-grab-top.hot{background:rgba(0,129,251,.42);box-shadow:0 0 18px rgba(0,140,255,.55)}
+
+/* Grab Bar — нижняя белая */
+.win-grab-bottom{
+  position:relative;flex:0 0 auto;height:18px;
+  margin:0 12px 12px;
+  display:flex;align-items:center;justify-content:center;gap:5px;
+  border-radius:99px;
+  background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(226,235,248,.86));
+  box-shadow:0 6px 18px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.9);
+  transition:transform var(--dur-fast),box-shadow var(--dur-fast),background var(--dur-fast);
+  touch-action:none;
+}
+.win-grab-bottom .dot{width:18px;height:3px;border-radius:3px;background:rgba(30,50,80,.40)}
+.win-grab-bottom:hover,.win-grab-bottom.hot{
+  transform:scaleY(1.18);
+  box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 0 2px rgba(0,150,255,.65),0 0 22px rgba(0,150,255,.55);
+}
+.win-grab-bottom .lbl{
+  position:absolute;right:10px;top:50%;transform:translateY(-50%);
+  font-size:8.5px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:rgba(24,44,74,.62);
+}
+.win-grab-bottom .lbl-l{position:absolute;left:10px;top:50%;transform:translateY(-50%);display:flex;gap:3px}
+.win-grab-bottom .lbl-l i{width:3px;height:3px;border-radius:50%;background:rgba(24,44,74,.35)}
+
+/* Тело окна */
+.win-body{
+  position:relative;flex:1 1 auto;min-height:0;
+  padding:2px 14px 0;
+  display:flex;flex-direction:column;
+  overflow:hidden;
+}
+.win-content{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+
+/* ==========================================================================
+   5. КАЛЬКУЛЯТОР
+   ========================================================================== */
+.calc{display:flex;flex-direction:column;gap:8px;height:100%}
+.calc-screen{
+  flex:0 0 auto;position:relative;
+  padding:12px 14px 10px;
+  border-radius:var(--radius-md);
+  background:linear-gradient(160deg,rgba(0,60,140,.42),rgba(4,10,22,.72));
+  border:1px solid rgba(120,190,255,.18);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 0 24px rgba(0,110,255,.14);
+  text-align:right;overflow:hidden;
+}
+.calc-history{
+  min-height:16px;font-size:12px;font-weight:500;color:rgba(160,200,240,.62);
+  letter-spacing:.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.calc-out{
+  font-size:38px;font-weight:300;line-height:1.1;letter-spacing:-.5px;
+  color:#fff;text-shadow:0 0 22px rgba(0,150,255,.55);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-variant-numeric:tabular-nums;
+  transition:font-size .15s var(--ease);
+}
+.calc-out.small{font-size:26px}
+.calc-out.tiny{font-size:20px}
+.calc-keys{
+  flex:1 1 auto;display:grid;grid-template-columns:repeat(4,1fr);
+  grid-auto-rows:1fr;gap:8px;min-height:0;
+}
+.ckey{
+  position:relative;display:grid;place-items:center;
+  border-radius:14px;
+  background:rgba(255,255,255,.065);
+  border:1px solid rgba(255,255,255,.09);
+  box-shadow:0 4px 12px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.14);
+  font-size:19px;font-weight:500;color:#eef6ff;
+  transition:transform .1s var(--ease),background var(--dur-fast),box-shadow var(--dur-fast);
+  min-height:38px;
+}
+.ckey.fn{background:rgba(140,170,210,.14);color:#dfeaf7}
+.ckey.op{background:linear-gradient(170deg,rgba(0,129,251,.85),rgba(0,86,196,.72));box-shadow:0 6px 16px rgba(0,100,240,.36),inset 0 1px 0 rgba(255,255,255,.30)}
+.ckey.eq{background:linear-gradient(170deg,#00c2ff,#0081fb);color:#fff;box-shadow:0 6px 20px rgba(0,150,255,.5),inset 0 1px 0 rgba(255,255,255,.4)}
+.ckey.wide{grid-column:span 2}
+.ckey.hot,.ckey:active{transform:scale(.94);background:rgba(0,129,251,.55);box-shadow:0 0 0 2px rgba(140,215,255,.85),0 0 24px rgba(0,150,255,.6)}
+.ckey.op.hot{background:linear-gradient(170deg,#2ba7ff,#0068e0)}
+.ckey small{display:block;font-size:9px;font-weight:600;opacity:.6;letter-spacing:.5px}
+

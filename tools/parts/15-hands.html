@@ -1,0 +1,489 @@
+<script>
+"use strict";
+/* ==========================================================================
+   ТРЕКИНГ РУК — MediaPipe Hands (@mediapipe/hands)
+   Жест «пистолет», pinch-клик, перетаскивание, луч-указатель.
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp, lerp, damp, esc } = HSO.util;
+  const S = HSO.state;
+
+  const LM = {
+    WRIST: 0,
+    THUMB_CMC: 1, THUMB_MCP: 2, THUMB_IP: 3, THUMB_TIP: 4,
+    INDEX_MCP: 5, INDEX_PIP: 6, INDEX_DIP: 7, INDEX_TIP: 8,
+    MIDDLE_MCP: 9, MIDDLE_PIP: 10, MIDDLE_DIP: 11, MIDDLE_TIP: 12,
+    RING_MCP: 13, RING_PIP: 14, RING_DIP: 15, RING_TIP: 16,
+    PINKY_MCP: 17, PINKY_PIP: 18, PINKY_DIP: 19, PINKY_TIP: 20
+  };
+
+  const Hands = {
+    hands: null,
+    ready: false,
+    loading: false,
+    sendTimer: null,
+    lastResult: 0,
+    modelReady: false,
+    autoStart: true,
+    dir: "mediapipe/hands/",
+    cdnFallback: "https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/",
+    useCdn: false,
+    failCount: 0,
+    lastTrackTime: 0,
+    trackFps: 0,
+    frameCount: 0,
+    fpsTimer: 0,
+
+    /* ---------- загрузка библиотеки ---------- */
+    async load() {
+      if (this.loading || this.ready) return this.ready;
+      this.loading = true;
+      try {
+        await this.loadScript(this.dir + "hands.js");
+        this.ready = true;
+      } catch (e) {
+        console.warn("[HSO] локальный MediaPipe не загрузился, пробую CDN", e);
+        try {
+          this.dir = this.cdnFallback;
+          this.useCdn = true;
+          await this.loadScript(this.dir + "hands.js");
+          this.ready = true;
+        } catch (e2) {
+          HSO.toast.show("Не удалось загрузить движок трекинга рук", "err", 4200);
+          S.handsReady = false;
+          this.loading = false;
+          if (HSO.ui) HSO.ui.setCheck("chkHands", "bad", "нет");
+          return false;
+        }
+      }
+      this.loading = false;
+      return this.ready;
+    },
+
+    loadScript(src) {
+      return new Promise((resolve, reject) => {
+        if (src.indexOf("hands.js") > -1 && typeof window.Hands === "function") return resolve();
+        const s = document.createElement("script");
+        s.src = src;
+        s.async = true;
+        s.crossOrigin = "anonymous";
+        const to = setTimeout(() => reject(new Error("timeout " + src)), 22000);
+        s.onload = () => { clearTimeout(to); resolve(); };
+        s.onerror = () => { clearTimeout(to); reject(new Error("load error " + src)); };
+        document.head.appendChild(s);
+      });
+    },
+
+    /* ---------- инициализация модели ---------- */
+    async start() {
+      if (this.hands) return true;
+      if (!S.camera.ready) {
+        // камеру запустим после её готовности (см. Camera.attach)
+        return false;
+      }
+      if (!this.ready) {
+        const ok = await this.load();
+        if (!ok) return false;
+      }
+      if (typeof window.Hands !== "function") {
+        HSO.toast.show("MediaPipe Hands не найден", "err", 3200);
+        return false;
+      }
+      try {
+        const self = this;
+        const hands = new window.Hands({
+          locateFile: function (file) {
+            // Все ассеты лежат рядом с hands.js
+            return self.dir + file;
+          }
+        });
+        hands.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 0,
+          minDetectionConfidence: 0.60,
+          minTrackingConfidence: 0.55,
+          selfieMode: false
+        });
+        hands.onResults((r) => this.onResults(r));
+        await hands.initialize();
+        this.hands = hands;
+        this.modelReady = true;
+        S.handsReady = true;
+        S.handTrackActive = true;
+        this.startLoop();
+        HSO.toast.show("Трекинг рук активен — покажите жест «пистолет»", "ok", 3000);
+        if (HSO.ui) HSO.ui.setCheck("chkHands", "ok", "on");
+        return true;
+      } catch (e) {
+        console.error("[HSO] Hands init failed", e);
+        S.handsReady = false;
+        if (HSO.ui) HSO.ui.setCheck("chkHands", "bad", "ошибка");
+        HSO.toast.show("Трекинг рук не запустился: " + (e && e.message ? e.message : e), "err", 4200);
+        return false;
+      }
+    },
+
+    /* ---------- цикл отправки кадров ---------- */
+    startLoop() {
+      if (this.sendTimer) return;
+      let busy = false;
+      const tick = () => {
+        // Всегда планируем следующий кадр, даже если текущий «упал»
+        this.sendTimer = requestAnimationFrame(tick);
+        if (!this.hands) return;
+        const v = HSO.camera.video;
+        const t = performance.now();
+        // ~20 к/с достаточно для трекинга и экономит батарею
+        if (!busy && v && v.readyState >= 2 && (t - this.lastResult) > 45) {
+          busy = true;
+          this.lastResult = t;
+          Promise.resolve(this.hands.send({ image: v }))
+            .catch(() => { /* пропускаем кадр */ })
+            .then(() => { busy = false; });
+        } else if (t - this.lastTrackTime > 1400 && S.handVisible) {
+          // давно нет результатов — рука не в кадре
+          S.handVisible = false;
+          if (HSO.pointer) HSO.pointer.setVisible(false);
+          this.drawLaser(null);
+          this.updateHud();
+        }
+      };
+      this.sendTimer = requestAnimationFrame(tick);
+    },
+
+    /** Отладочный «фейковый» жест — WebView без камеры */
+    mockStart() {
+      if (this._mock) return;
+      this._mock = setInterval(() => {
+        const t = performance.now() / 1000;
+        const cx = 0.5 + Math.sin(t * 0.7) * 0.16;
+        const cy = 0.42 + Math.cos(t * 0.9) * 0.10;
+        // «Пистолет»: указательный вперёд, большой отведён, прочие согнуты
+        const lms = [];
+        const add = (x, y, z) => lms.push({ x: x, y: y, z: z || 0 });
+        add(cx + 0.06, cy + 0.16, 0.02);              // 0 запястье
+        add(cx + 0.02, cy + 0.14, 0.01);              // 1
+        add(cx - 0.03, cy + 0.12, 0.0);               // 2
+        add(cx - 0.08, cy + 0.10, 0.0);               // 3
+        add(cx - 0.12, cy + 0.075, 0.0);              // 4 большой
+        add(cx + 0.075, cy + 0.10, 0.02);             // 5
+        add(cx + 0.085, cy + 0.055, 0.02);            // 6
+        add(cx + 0.092, cy + 0.012, 0.02);            // 7
+        add(cx + 0.098, cy - 0.035, 0.02);            // 8 указательный
+        add(cx + 0.045, cy + 0.07, 0.01);             // 9
+        add(cx + 0.050, cy + 0.075, 0.0);             // 10 согнут
+        add(cx + 0.040, cy + 0.100, 0.0);             // 11
+        add(cx + 0.030, cy + 0.120, 0.0);             // 12
+        add(cx + 0.020, cy + 0.075, 0.0);             // 13
+        add(cx + 0.018, cy + 0.090, 0.0);             // 14
+        add(cx + 0.012, cy + 0.110, 0.0);             // 15
+        add(cx + 0.004, cy + 0.128, 0.0);             // 16
+        add(cx + 0.000, cy + 0.085, 0.0);             // 17
+        add(cx - 0.006, cy + 0.100, 0.0);             // 18
+        add(cx - 0.012, cy + 0.118, 0.0);             // 19
+        add(cx - 0.018, cy + 0.132, 0.0);             // 20
+        this.onResults({ multiHandLandmarks: [lms], multiHandedness: [{ label: "Right" }] });
+      }, 60);
+      S.handsReady = true;
+      HSO.toast.show("Демо-рука активна (без камеры)", "info", 2600);
+    },
+
+    mockStop() {
+      if (this._mock) clearInterval(this._mock);
+      this._mock = null;
+      S.handVisible = false;
+    },
+
+    stop() {
+      this.mockStop();
+      if (this.sendTimer) cancelAnimationFrame(this.sendTimer);
+      this.sendTimer = null;
+      if (this.hands) {
+        try { this.hands.close(); } catch (e) {}
+      }
+      this.hands = null;
+      S.handsReady = false;
+      S.handTrackActive = false;
+    },
+
+    /* ---------- результат кадра ---------- */
+    /**
+     * Проверка: попадает ли луч (экранная точка указателя) в полосу захвата окна.
+     * Работает даже там, где нет elementFromPoint (APK-вебвью).
+     */
+    beamHitsGrabBar() {
+      const winId = HSO.pointer && HSO.pointer.hoverWin;
+      let wins = [];
+      if (winId) { const w = HSO.wm.get(winId); if (w) wins = [w]; }
+      if (!wins.length) {
+        const last = HSO.wm.order[HSO.wm.order.length - 1];
+        const w = last ? HSO.wm.get(last) : null;
+        if (w) wins = [w];
+      }
+      const eye = HSO.eyes.left;
+      if (!eye) return false;
+      const r = eye.getBoundingClientRect();
+      const px = r.left + (HSO.pointer.screen.x || 0);
+      const py = r.top + (HSO.pointer.screen.y || 0);
+      for (let i = 0; i < wins.length; i++) {
+        const node = wins[i].leftNode;
+        if (!node) continue;
+        const bars = node.querySelectorAll(".win-grab-bottom, .win-grab-top");
+        for (let j = 0; j < bars.length; j++) {
+          const b = bars[j].getBoundingClientRect();
+          if (b.width < 4 || b.height < 2) continue;
+          if (px >= b.left - 14 && px <= b.right + 14 && py >= b.top - 16 && py <= b.bottom + 16) {
+            HSO.__grabWin = wins[i];
+            return true;
+          }
+        }
+      }
+      return false;
+    },
+
+    onResults(res) {
+      this.lastTrackTime = performance.now();
+      this.frameCount++;
+      if (!this.fpsTimer) this.fpsTimer = this.lastTrackTime;
+      if (this.lastTrackTime - this.fpsTimer > 1000) {
+        S.trackingFps = Math.round((this.frameCount * 1000) / (this.lastTrackTime - this.fpsTimer));
+        this.frameCount = 0;
+        this.fpsTimer = this.lastTrackTime;
+      }
+
+      const lms = res && res.multiHandLandmarks && res.multiHandLandmarks.length ? res.multiHandLandmarks[0] : null;
+      const handed = res && res.multiHandedness && res.multiHandedness.length ? res.multiHandedness[0].label : "Right";
+
+      if (!lms) {
+        const wasVisible = S.handVisible;
+        this._lostFrames = (this._lostFrames || 0) + 1;
+        const msSinceSeen = performance.now() - (this._lastVisibleAt || 0);
+        S.handVisible = false;
+        S.gesture = "none";
+        this.lastLandmarks = null;
+        if (HSO.pointer) HSO.pointer.setVisible(false);
+        if (HSO.gestures) {
+          HSO.gestures.onFrame(null, null);
+          HSO.gestures.lastG = null;
+        }
+        if (wasVisible) {
+          // 1–2 «моргнувших» кадра не должны бросать окно: даём трекингу
+          // ~500 мс, чтобы снова поймать руку.
+          const lostTooLong = this._lostFrames > 12 || msSinceSeen > 520;
+          if (lostTooLong) {
+            HSO.dragWin && HSO.dragWin.active && HSO.dragWin.mode === "hand" && HSO.dragWin.end("hand");
+            HSO.eyes.both("[data-ptr]").forEach((p) => p.classList.remove("on", "hot", "down"));
+          } else {
+            this.drawLaser(null);
+            return;
+          }
+        }
+        this.drawLaser(null);
+        this.updateHud();
+        return;
+      }
+
+      const firstFrame = !S.handVisible;
+      S.handVisible = true;
+      this._lostFrames = 0;
+      this._lastVisibleAt = performance.now();
+      S.handedness = handed || "Right";
+      const g = HSO.gestures.analyze(this.mapLandmarks(lms), S.handedness);
+      S.gesture = g.name;
+      HSO.gestures.lastG = g;
+      this.lastLandmarks = lms;
+      if (HSO.pointer) HSO.pointer.setVisible(true);
+      if (HSO.gestures) HSO.gestures.onFrame(lms, g);
+      this.drawLaser(lms, g);
+      if (firstFrame) HSO.toast.show("Рука в кадре · жест «пистолет» готов", "ok", 1800);
+      this.updateHud();
+    },
+
+    /**
+     * Перевести landmarks в координаты ОТОБРАЖАЕМОГО видеопотока.
+     * MediaPipe при selfieMode=false отдаёт x для несжатого кадра камеры,
+     * а на экран кадр может попадать зеркально (фронтальная камера).
+     * Возвращаем «плоский» массив 21×{x,y,z}, чтобы вся геометрия жестов
+     * считалась уже в экранных координатах.
+     */
+    mapLandmarks(lms) {
+      if (!lms) return lms;
+      const mirror = !!(HSO.camera && HSO.camera.mirror);
+      if (!mirror) return lms;
+      return lms.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z }));
+    },
+
+    updateHud() {
+      const map = {
+        none: "—", open: "ЛАДОНЬ", gun: "ПИСТОЛЕТ", pinch: "КЛИК",
+        fist: "КУЛАК", point: "УКАЗАТЕЛЬ", drag: "ПЕРЕНОС"
+      };
+      HSO.eyes.both("[data-gesture]").forEach((n) => {
+        n.textContent = map[S.gesture] || S.gesture;
+        n.style.color = S.gesture === "gun" ? "#7fd4ff" :
+                        S.gesture === "pinch" ? "#42e58b" :
+                        S.gesture === "drag" ? "#ffb020" : "rgba(200,225,255,.6)";
+      });
+      HSO.eyes.both("[data-chip-track]").forEach((n) => {
+        n.classList.toggle("ok", !!S.handVisible);
+        n.classList.toggle("warn", !S.handVisible && S.handTrackActive);
+        n.classList.toggle("bad", !S.handTrackActive);
+        const txt = n.querySelector(".txt");
+        if (txt) {
+          txt.textContent = !S.started ? "Hands: idle" :
+            !S.camera.ready ? "Hands: нет камеры" :
+            !S.handsReady ? "Hands: загрузка" :
+            S.handVisible ? "Hands: трекинг" : "Hands: ищу руку";
+        }
+      });
+    },
+
+    /* ---------- луч из указательного пальца ---------- */
+    drawLaser(lms, g) {
+      const canvases = this.laserCanvases || (this.laserCanvases = HSO.eyes.both("[data-laser]"));
+      if (!canvases.length) return;
+      const cw = canvases[0].clientWidth || 400;
+      const ch = canvases[0].clientHeight || 300;
+      canvases.forEach((cv) => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
+        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+        const ctx = cv.getContext("2d");
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        if (!lms) return;
+        ctx.scale(dpr, dpr);
+        this.paintLaser(ctx, lms, g, cw, ch);
+      });
+    },
+
+    /** Точка проекции landmark на экран (учитывая object-fit: cover) */
+    project(lm) {
+      const cam = HSO.camera;
+      const eye = HSO.eyes.left;
+      const r = eye.getBoundingClientRect();
+      const cw = r.width, ch = r.height;
+      const v = cam.video;
+      const vw = v && v.videoWidth ? v.videoWidth : 640;
+      const vh = v && v.videoHeight ? v.videoHeight : 360;
+      // Кадр вписан как cover → вычисляем масштаб
+      const scale = Math.max(cw / vw, ch / vh);
+      const dw = vw * scale, dh = vh * scale;
+      const dx = (cw - dw) / 2, dy = (ch - dh) / 2;
+      const mx = HSO.camera && HSO.camera.mirror ? 1 - lm.x : lm.x;
+      return { x: dx + mx * dw, y: dy + lm.y * dh };
+    },
+
+    paintLaser(ctx, lms, g, cw, ch) {
+      const p = this.project;
+      const pts = lms.map((lm) => p(lm));
+      // «Пистолетный» луч: от указательного пальца (landmark 8) — но для
+      // стабильности берём точку чуть позади кончика (DIP 7 → TIP 8).
+      const origin = pts[LM.INDEX_MCP];
+      const tip = pts[LM.INDEX_TIP];
+      const wrist = pts[LM.WRIST];
+      const isGun = g && (g.name === "gun" || g.name === "pinch" || g.name === "drag");
+      // Направление: от кисти к кончику указательного → продолжаем луч
+      let dx = tip.x - origin.x;
+      let dy = tip.y - origin.y;
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len; dy /= len;
+      const beamLen = isGun ? Math.max(cw, ch) * 0.9 : Math.max(cw, ch) * 0.45;
+
+      // Линия-луч
+      const grad = ctx.createLinearGradient(tip.x, tip.y, tip.x + dx * beamLen, tip.y + dy * beamLen);
+      const col = S.gesture === "pinch" || S.gesture === "drag" ? "66,229,139" : "90,200,255";
+      grad.addColorStop(0, "rgba(" + col + ",.95)");
+      grad.addColorStop(0.35, "rgba(" + col + ",.42)");
+      grad.addColorStop(1, "rgba(" + col + ",0)");
+      ctx.strokeStyle = grad;
+      ctx.lineCap = "round";
+      // Свечение
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineWidth = 7;
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.lineTo(tip.x + dx * beamLen, tip.y + dy * beamLen); ctx.stroke();
+      ctx.lineWidth = 2.2;
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.lineTo(tip.x + dx * beamLen, tip.y + dy * beamLen); ctx.stroke();
+      // Ядро
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "rgba(230,250,255,.9)";
+      ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.lineTo(tip.x + dx * beamLen * 0.9, tip.y + dy * beamLen * 0.9); ctx.stroke();
+
+      // Точка наведения (кончик указательного) — кольцо
+      ctx.globalCompositeOperation = "source-over";
+      const ringR = S.gesture === "pinch" ? 5.5 : 9;
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = S.gesture === "pinch" || S.gesture === "drag" ? "rgba(90,255,170,.95)" : "rgba(190,240,255,.95)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+
+      // Соединение «прицел» — от кончика к проекции на экран (луч продолжается
+      // до фактического курсора, который вычисляет Pointer)
+      if (HSO.pointer) {
+        const cur = HSO.pointer.screen;
+        if (cur && isGun) {
+          ctx.beginPath();
+          ctx.moveTo(tip.x, tip.y);
+          ctx.lineTo(cur.x, cur.y);
+          ctx.strokeStyle = "rgba(120,215,255,.30)";
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([5, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      // Скелет кисти (лёгкий, как в Horizon)
+      const bones = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+                     [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+      ctx.strokeStyle = "rgba(120,210,255,.42)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      bones.forEach(([a, b]) => {
+        if (!pts[a] || !pts[b]) return;
+        ctx.moveTo(pts[a].x, pts[a].y);
+        ctx.lineTo(pts[b].x, pts[b].y);
+      });
+      ctx.stroke();
+      // Точки суставов
+      pts.forEach((pt, i) => {
+        const big = i === 8 || i === 4;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, big ? 3.2 : 1.8, 0, Math.PI * 2);
+        ctx.fillStyle = big ? "rgba(160,240,255,.95)" : "rgba(120,200,255,.55)";
+        ctx.fill();
+      });
+
+      // Обводка зоны «большой—указательный» при pinch, как триггер
+      if (g && g.pinching) {
+        const a = pts[LM.THUMB_TIP], b = pts[LM.INDEX_PIP];
+        if (a && b) {
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = "rgba(90,255,170,.75)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+    }
+  };
+
+  HSO.handsLib = Hands;
+  HSO.hands = {
+    get autoStart() { return Hands.autoStart; },
+    start() { return Hands.start(); },
+    stop() { return Hands.stop(); },
+    get ready() { return Hands.ready; },
+    impl: Hands
+  };
+})();
+</script>

@@ -1,0 +1,238 @@
+<script>
+"use strict";
+/* ==========================================================================
+   СЕНСОРЫ: гироскоп + акселерометр (DeviceOrientation)
+   Фиксация панели окон в пространстве комнаты + параллакс сцены.
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp, lerp, damp } = HSO.util;
+  const S = HSO.state;
+
+  const Sensors = {
+    started: false,
+    supported: typeof window.DeviceOrientationEvent !== "undefined",
+    needsPermission: typeof window.DeviceOrientationEvent !== "undefined" &&
+                     typeof window.DeviceOrientationEvent.requestPermission === "function",
+    mirrored: false,        // наклон головы по yaw инвертирован?
+    lastEvent: 0,
+    base: { yaw: null, pitch: null, roll: null },
+    _rel: { yaw: 0, pitch: 0, roll: 0 },
+
+    async request() {
+      if (!this.supported) {
+        HSO.toast.show("Датчики ориентации недоступны", "err", 2600);
+        return false;
+      }
+      try {
+        if (this.needsPermission) {
+          const res = await window.DeviceOrientationEvent.requestPermission();
+          if (res !== "granted") {
+            HSO.toast.show("Нет разрешения на гироскоп", "warn", 3000);
+            return false;
+          }
+        }
+      } catch (e) {
+        HSO.toast.show("Ошибка доступа к датчикам: " + (e && e.message ? e.message : e), "err", 3200);
+        return false;
+      }
+      this.attach();
+      return true;
+    },
+
+    attach() {
+      if (this.started) return;
+      this.started = true;
+      // В APK-вебвью оси экрана уже приведены к ландшафту системой
+      try { this.mirrored = /HorizonSpatialOS/i.test(navigator.userAgent) ? false : false; } catch (e) {}
+      window.addEventListener("deviceorientation", this.onOrientation.bind(this), true);
+      // Резерв: AbsoluteOrientationSensor (Chromium)
+      this.tryAbsolute();
+      // Проверка «живости» датчика
+      setTimeout(() => {
+        if (!S.sensor.has) {
+          HSO.toast.show("Гироскоп молчит — включите датчики в настройках", "warn", 3600);
+        }
+      }, 2200);
+    },
+
+    tryAbsolute() {
+      try {
+        if (typeof AbsoluteOrientationSensor !== "undefined") {
+          const sensor = new AbsoluteOrientationSensor({ frequency: 60, referenceFrame: "device" });
+          const read = () => {
+            const q = sensor.quaternion;
+            if (!q) return;
+            // кватернион → углы Эйлера (Y-X-Z)
+            const [x, y, z, w] = q;
+            const sinp = 2 * (w * x + y * z);
+            const pitch = Math.asin(clamp(sinp, -1, 1));
+            const yaw = Math.atan2(2 * (w * y - z * x), 1 - 2 * (x * x + y * y));
+            const roll = Math.atan2(2 * (w * z + x * y), 1 - 2 * (x * x + z * z));
+            S.sensor.raw = { alpha: yaw, beta: pitch, gamma: roll, absolute: true };
+            S.sensor.source = "sensor";
+            S.sensor.has = true;
+            this.lastEvent = performance.now();
+          };
+          sensor.addEventListener("reading", read);
+          sensor.addEventListener("error", () => {});
+          sensor.start();
+        }
+      } catch (e) { /* необязательно */ }
+    },
+
+    onOrientation(e) {
+      if (e.alpha == null && e.beta == null && e.gamma == null) return;
+      this.lastEvent = performance.now();
+      S.sensor.has = true;
+      S.sensor.raw = { alpha: e.alpha, beta: e.beta, gamma: e.gamma, absolute: !!e.absolute };
+      if (S.sensor.source !== "sensor") S.sensor.source = e.absolute ? "absolute" : "relative";
+    },
+
+    /**
+     * Экранная ориентация (0, 90, 180, 270). Для ландшафта phone:
+     *  - angle 90 / 270 — телефон повёрнут боком,
+     *  - angle 0 — портрет.
+     */
+    screenAngle() {
+      const sa = window.screen && window.screen.orientation ? window.screen.orientation.angle :
+                 (typeof window.orientation === "number" ? window.orientation : 0);
+      return ((sa % 360) + 360) % 360;
+    },
+
+    /** Преобразовать «сырые» углы в поворот головы для слоя мира */
+    compute() {
+      const raw = S.sensor.raw;
+      if (!raw) return { yaw: 0, pitch: 0, roll: 0 };
+      let alpha = raw.alpha == null ? 0 : raw.alpha;
+      let beta = raw.beta == null ? 0 : raw.beta;
+      let gamma = raw.gamma == null ? 0 : raw.gamma;
+
+      const sa = this.screenAngle();
+      // Поворот: приводим beta/gamma к осям «голова — камера смартфона»
+      let yaw, pitch, roll;
+      if (sa === 90) {
+        yaw = gamma; pitch = -beta; roll = alpha;
+      } else if (sa === 270) {
+        yaw = -gamma; pitch = -beta; roll = alpha;
+      } else if (sa === 180) {
+        yaw = -alpha; pitch = beta; roll = -gamma;
+      } else {
+        yaw = alpha; pitch = beta; roll = gamma;
+      }
+      if (this.mirrored) yaw = -yaw;
+      // Нормализация в (-180..180)
+      yaw = ((yaw + 540) % 360) - 180;
+      pitch = clamp(pitch, -85, 85);
+      roll = ((roll + 540) % 360) - 180;
+      return { yaw: yaw, pitch: pitch, roll: roll };
+    },
+
+    /** Сглаживание и учёт «нулевой» точки */
+    update(dt) {
+      if (!S.sensor.has || !S.sensor.raw) return;
+      const c = this.compute();
+      const sens = S.sensor;
+      // Если «нуль» ещё не задан — берём текущее положение
+      if (this.base.yaw == null) {
+        this.base.yaw = c.yaw;
+        this.base.pitch = c.pitch;
+        this.base.roll = c.roll;
+      }
+      let yaw = c.yaw;
+      // разрыв диапазона
+      let dyaw = yaw - this.base.yaw;
+      if (dyaw > 180) dyaw -= 360;
+      if (dyaw < -180) dyaw += 360;
+      let dp = c.pitch - this.base.pitch;
+      let dr = c.roll - this.base.roll;
+      // Плавность
+      sens.yaw = damp(sens.yaw, dyaw, 13, dt);
+      sens.pitch = damp(sens.pitch, dp, 13, dt);
+      sens.roll = damp(sens.roll, dr, 11, dt);
+      sens.yawS = damp(sens.yawS, clamp(dyaw, -40, 40), 9, dt);
+      sens.pitchS = damp(sens.pitchS, clamp(dp, -35, 35), 9, dt);
+      sens.rollS = damp(sens.rollS, clamp(dr, -30, 30), 8, dt);
+    },
+
+    /** Авто-центровка при возврате в приложение (экран разблокирован и т.п.) */
+    autoReset() {
+      if (!S.sensor.has) return;
+      this.base.yaw = null;
+      this.base.pitch = null;
+      this.base.roll = null;
+      this.update(0.016);
+    },
+
+    reset(silent) {
+      const c = this.compute();
+      this.base.yaw = c.yaw;
+      this.base.pitch = c.pitch;
+      this.base.roll = c.roll;
+      const s = S.sensor;
+      s.yaw = s.pitch = s.roll = 0;
+      s.yawS = s.pitchS = s.rollS = 0;
+      if (!silent) HSO.toast.show("Взгляд отцентрован", "ok", 1400);
+    }
+  };
+
+  /* ======================================================================
+     ДВИЖОК МИРА: применяет поворот головы к слою окон и сцене
+     ====================================================================== */
+  const World = {
+    init() {
+      this.layersL = {
+        world: null, dome: null, stars: null, mtn: null, mtn2: null,
+        floor: null, passthrough: null, vokno: null
+      };
+      this.cacheRefs();
+    },
+    cacheRefs() {
+      this.worlds = HSO.eyes.both("[data-world]");
+      this.domes = HSO.eyes.both("[data-dome]");
+      this.stars = HSO.eyes.both("[data-stars]");
+      this.mtns = HSO.eyes.both("[data-mtn]");
+      this.mtns2 = HSO.eyes.both("[data-mtn2]");
+      this.floors = HSO.eyes.both(".floor-grid");
+      this.passthroughs = HSO.eyes.both("[data-passthrough]");
+      this.space = HSO.eyes.both(".space3d");
+    },
+    /** Вызывается каждый кадр */
+    update(dt) {
+      if (!this.worlds || !this.worlds.length) this.cacheRefs();
+      const s = S.sensor;
+      const yaw = s.yawS || 0;
+      const pitch = s.pitchS || 0;
+      const roll = s.rollS || 0;
+
+      // Окна: панель «закреплена» в комнате — смещаем мир против поворота головы.
+      // Коэффициент < 1 даёт мягкий параллакс (комфорт для глаз).
+      const kYaw = -1.0;
+      const kPitch = 0.55;
+      const kRoll = -0.16;
+      const wTf = "rotateY(" + (yaw * kYaw).toFixed(2) + "deg) " +
+                   "rotateX(" + (pitch * kPitch).toFixed(2) + "deg) " +
+                   "rotateZ(" + (roll * kRoll).toFixed(2) + "deg)";
+      for (let i = 0; i < this.worlds.length; i++) {
+        this.worlds[i].style.transform = wTf;
+      }
+      // Небо / купол — вращается сильнее (дали)
+      const dTf = "translate(-50%,-50%) rotate(" + (roll * 0.10).toFixed(2) + "deg) " +
+                  "translateX(" + (yaw * 3.2).toFixed(2) + "px) " +
+                  "translateY(" + (pitch * 2.6).toFixed(2) + "px)";
+      for (let i = 0; i < this.domes.length; i++) this.domes[i].style.transform = dTf;
+      const sTf = "translateX(" + (yaw * 2.4).toFixed(2) + "px) translateY(" + (pitch * 1.8).toFixed(2) + "px) rotate(" + (roll * 0.06).toFixed(2) + "deg)";
+      for (let i = 0; i < this.stars.length; i++) this.stars[i].style.transform = sTf;
+      const mTf = "translateX(" + (yaw * 1.7).toFixed(2) + "px) translateY(" + (pitch * 1.1).toFixed(2) + "px)";
+      for (let i = 0; i < this.mtns.length; i++) this.mtns[i].style.transform = mTf;
+      for (let i = 0; i < this.mtns2.length; i++) this.mtns2[i].style.transform = mTf;
+      // Passthrough слегка смещается — эффект окна в реальность
+      const pTf = "scale(1.34) translateX(" + (yaw * 0.9).toFixed(2) + "px) translateY(" + (pitch * 0.7).toFixed(2) + "px)";
+      for (let i = 0; i < this.passthroughs.length; i++) this.passthroughs[i].style.transform = pTf;
+    }
+  };
+
+  HSO.sensors = Sensors;
+  HSO.world = World;
+})();
+</script>

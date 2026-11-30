@@ -1,0 +1,174 @@
+<script>
+"use strict";
+/* ==========================================================================
+   СИСТЕМНЫЙ ДОК (Universal Menu)
+   Время · Батарея (Battery Status API) · Wi-Fi · Иконки приложений · Режим
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp, Store } = HSO.util;
+  const S = HSO.state;
+  const W = HSO.const.STORE_KEYS;
+
+  const Dock = {
+    battery: { level: null, charging: false, supported: false, time: null },
+    clockTimer: null,
+    lastWifi: null,
+
+    init() {
+      this.startClock();
+      this.startBattery();
+      this.startWifi();
+      this.wireMode();
+      this.updateTime();
+    },
+
+    /* ---------------- Время ---------------- */
+    startClock() {
+      if (this.clockTimer) return;
+      const tick = () => {
+        this.updateTime();
+        // выравнивание на начало минуты
+        const d = new Date();
+        const delay = (60 - d.getSeconds()) * 1000 - d.getMilliseconds() + 30;
+        this.clockTimer = setTimeout(tick, Math.max(1000, delay));
+      };
+      this.clockTimer = setTimeout(tick, 0);
+    },
+
+    updateTime() {
+      const d = new Date();
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      HSO.eyes.both("[data-clock]").forEach((n) => { n.textContent = hh + ":" + mm; });
+    },
+
+    /* ---------------- Батарея ---------------- */
+    startBattery() {
+      if (!navigator.getBattery) {
+        this.battery.supported = false;
+        this.paintBattery();
+        if (HSO.ui) HSO.ui.setCheck("chkHttps", "ok", "ok");
+        return;
+      }
+      navigator.getBattery().then((b) => {
+        this.battery.supported = true;
+        const update = () => {
+          this.battery.level = b.level;
+          this.battery.charging = b.charging;
+          this.paintBattery();
+        };
+        update();
+        b.addEventListener("levelchange", update);
+        b.addEventListener("chargingchange", update);
+      }).catch(() => {
+        this.battery.supported = false;
+        this.paintBattery();
+      });
+      // Резервное обновление (некоторые браузеры не шлют события)
+      setInterval(() => {
+        if (navigator.getBattery) {
+          navigator.getBattery().then((b) => {
+            this.battery.level = b.level;
+            this.battery.charging = b.charging;
+            this.paintBattery();
+          }).catch(() => {});
+        }
+      }, 60000);
+    },
+
+    paintBattery() {
+      const b = this.battery;
+      const pct = b.level == null ? null : Math.round(b.level * 100);
+      const charging = !!b.charging;
+      HSO.eyes.both("[data-batt]").forEach((host) => {
+        const txt = host.querySelector("[data-batt-txt]");
+        const fill = host.querySelector(".fill");
+        const body = host.querySelector(".body");
+        if (txt) txt.textContent = pct == null ? (charging ? "AC" : "--%") : pct + "%";
+        if (fill) {
+          // рамка аккумулятора: 20px внутренней ширины
+          const w = pct == null ? 0 : clamp((pct / 100) * 19, 0.6, 19);
+          fill.setAttribute("width", w.toFixed(1));
+          const low = pct != null && pct <= 20 && !charging;
+          fill.style.fill = charging ? "#42e58b" : low ? "#ff6b81" : pct != null && pct <= 45 ? "#ffb020" : "#8fe6ff";
+        }
+        if (body) {
+          body.style.stroke = charging ? "#42e58b" : (pct != null && pct <= 20 ? "#ff6b81" : "currentColor");
+        }
+        host.classList.toggle("low", pct != null && pct <= 20 && !charging);
+        host.classList.toggle("charging", charging);
+      });
+    },
+
+    /* ---------------- Wi-Fi ---------------- */
+    startWifi() {
+      const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      const paint = () => {
+        const online = navigator.onLine !== false;
+        let type = "Wi-Fi";
+        let strong = true;
+        if (conn) {
+          const t = String(conn.effectiveType || "").toLowerCase();
+          if (t === "2g" || t === "slow-2g") strong = false;
+          if (conn.type) {
+            if (conn.type === "cellular") type = "LTE";
+            else if (conn.type === "wifi") type = "Wi-Fi";
+            else if (conn.type === "ethernet") type = "LAN";
+            else if (conn.type === "none") type = "—";
+          }
+        }
+        HSO.eyes.both("[data-wifi]").forEach((n) => {
+          n.classList.toggle("off", !online);
+          n.classList.toggle("ds-noWifi", !online);
+          const t2 = n.querySelector("[data-wifi-txt]");
+          if (t2) t2.textContent = online ? type : "offline";
+        });
+        this.lastWifi = { online, strong, type };
+        // Чип HTTPS принадлежит проверке окружения; здесь только предупреждаем
+        if (!online) HSO.toast.show("Нет сети — внутренний браузер не откроет сайты", "warn", 3200);
+      };
+      paint();
+      window.addEventListener("online", paint);
+      window.addEventListener("offline", paint);
+      if (conn && conn.addEventListener) {
+        conn.addEventListener("change", paint);
+      }
+    },
+
+    /* ---------------- Переключатель режима ---------------- */
+    wireMode() {
+      // Обработка идёт через data-act="mode:toggle"
+      this.syncMode();
+    },
+
+    syncMode() {
+      HSO.eyes.both("[data-mode]").forEach((n) => n.classList.toggle("vr", S.mode === "vr"));
+      this.refreshBadges();
+    },
+
+    /* ---------------- Бейджи запущенных окон ---------------- */
+    refreshBadges() {
+      const counts = {};
+      HSO.wm.order.forEach((id) => {
+        const w = HSO.wm.wins.get(id);
+        if (w && !w.closing) counts[id] = (counts[id] || 0) + 1;
+      });
+      HSO.eyes.both("[data-badge]").forEach((b) => {
+        const id = b.getAttribute("data-badge");
+        const c = counts[id] || 0;
+        b.textContent = c;
+        b.style.opacity = c ? "1" : "0";
+        b.style.transform = c ? "none" : "scale(.6)";
+      });
+    },
+
+    /** Панель «док» приподнята и активна, когда рука рядом с низом */
+    setAttention(near) {
+      HSO.eyes.both("[data-dock]").forEach((n) => n.classList.toggle("dim", !near && S.pointerActive));
+    }
+  };
+
+  HSO.dock = Dock;
+})();
+</script>

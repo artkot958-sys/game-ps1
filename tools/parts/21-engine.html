@@ -1,0 +1,481 @@
+<script>
+"use strict";
+/* ==========================================================================
+   ДВИЖОК: главный цикл, старт системы, калибровка, загрузка APK-ссылки
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { $, $$, clamp, Store, esc } = HSO.util;
+  const S = HSO.state;
+  const W = HSO.const.STORE_KEYS;
+
+  /* ------------------------------------------------------------------
+     Ссылки репозитория (нужны, когда index.html открыт без download/)
+     ------------------------------------------------------------------ */
+  const REPO = "artkot958-sys/game-ps1";
+  const BRANCH = "arena/0dadc835-game-ps1";
+  const GitHub = {
+    apkUrl: "https://github.com/" + REPO + "/raw/" + BRANCH + "/download/horizon-spatial-os.apk",
+    repoUrl: "https://github.com/" + REPO
+  };
+  HSO.github = GitHub;
+
+  const UI = {
+    setCheck(id, state, text) {
+      // Стартовый блок есть только один (вне стерео-контейнера)
+      const list = [document.getElementById(id)];
+      const seen = [];
+      list.forEach((n) => {
+        if (!n || seen.indexOf(n) >= 0) return;
+        seen.push(n);
+        if (!n) return;
+        n.classList.remove("ok", "bad", "warn");
+        if (state) n.classList.add(state);
+        const cv = n.querySelector(".cv");
+        if (cv && text != null) cv.textContent = text;
+      });
+    },
+    modalOpen() { return S.modalOpen; },
+    openHelp() {
+      const s = document.getElementById("helpSheet");
+      if (s) { s.classList.add("on"); S.modalOpen = true; }
+    },
+    closeModal() {
+      const s = document.getElementById("helpSheet");
+      if (s) s.classList.remove("on");
+      S.modalOpen = false;
+    },
+    /** Вспышка при клике — ровно в том глазу, где был клик */
+    /** Калибровочные метки по углам глаза (совмещение линз Cardboard) */
+    toggleCalib(force) {
+      const off = force != null ? !force : !document.documentElement.classList.contains("calib-off");
+      document.documentElement.classList.toggle("calib-off", off);
+      HSO.toast.show(off ? "Метки скрыты" : "Метки включены — совместите перекрестия линз", "info", 1800);
+      return !off;
+    },
+
+    /** Выход из VR: снять fullscreen, вернуть стартовый экран в 1 клик */
+    exitVr() {
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();
+        else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } catch (e) {}
+      document.body.classList.remove("body-lock");
+      document.getElementById("stereoRoot").classList.remove("on");
+      const start = document.getElementById("startScreen");
+      if (start) {
+        start.classList.remove("hidden", "gone");
+        const btn = document.getElementById("btnLaunch");
+        if (btn) { btn.disabled = false; btn.textContent = "Запустить Meta Horizon OS"; }
+      }
+      S.started = false;
+      this.closeModal();
+    },
+
+    flash(x, y, big, eye) {
+      const host = eye || HSO.eyes.left;
+      if (!host) return;
+      const f = HSO.util.el("div", "flash");
+      f.style.left = x + "px";
+      f.style.top = y + "px";
+      if (big) { f.style.width = "16px"; f.style.height = "16px"; f.style.margin = "-8px 0 0 -8px"; }
+      host.appendChild(f);
+      setTimeout(() => { if (f.parentNode) f.parentNode.removeChild(f); }, 540);
+    }
+  };
+
+  /* ======================================================================
+     ГЛАВНЫЙ ЦИКЛ
+     ====================================================================== */
+  let last = performance.now();
+  let fpsAcc = 0, fpsFrames = 0, fpsLast = performance.now();
+
+  function loop(t) {
+    requestAnimationFrame(loop);
+    const dt = clamp((t - last) / 1000, 0.001, 0.1);
+    last = t;
+
+    // FPS
+    fpsFrames++;
+    if (t - fpsLast > 500) {
+      S.fps = Math.round((fpsFrames * 1000) / (t - fpsLast));
+      fpsFrames = 0;
+      fpsLast = t;
+      HSO.eyes.both("[data-fps]").forEach((n) => { n.textContent = S.fps + " fps"; });
+      HSO.eyes.both("[data-trk]").forEach((n) => { n.textContent = S.trackingFps + " trk"; });
+    }
+
+    if (!S.started) return;
+
+    // Датчики → мир
+    if (HSO.sensors) HSO.sensors.update(dt);
+    if (HSO.world) HSO.world.update(dt);
+
+    // Резервное наведение взглядом (если трекинга рук нет)
+    if (HSO.gaze) HSO.gaze.update(dt);
+
+    // Камера → passthrough
+    if (S.mode === "passthrough") HSO.camera.draw();
+
+    // Окна
+    HSO.wm.render(dt);
+
+    // Перетаскивание рукой
+    if (HSO.dragWin && HSO.dragWin.active && HSO.dragWin.mode === "hand") {
+      const g = HSO.gestures ? HSO.gestures.lastG : null;
+      if (g) HSO.dragWin.updateFromHand(g);
+    }
+  }
+
+  /* ======================================================================
+     СТАРТ
+     ====================================================================== */
+  const Boot = {
+    launching: false,
+
+    init() {
+      HSO.ui = UI;
+      // Разметка окружения (APK-вебвью / слабый GPU)
+      try {
+        if (HSO.camera.isInApp()) document.documentElement.classList.add("in-app");
+        if (!HSO.const.IS_TOUCH) document.documentElement.classList.add("desktop");
+        const gl = document.createElement("canvas").getContext("webgl");
+        const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
+        const rend = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "";
+        const weak = /Mali-4|Adreno \(TM\) 3|Adreno 30[0-9]|PowerVR SGX|Mali-T7/i.test(String(rend));
+        const cores = navigator.hardwareConcurrency || 8;
+        // Не упрощаем графику на флагманах (8+ ядер) — только на слабых GPU
+        if (weak || cores <= 4) document.documentElement.classList.add("low-gpu");
+      } catch (e) {}
+      HSO.eyes.init();
+      HSO.camera.init();
+      HSO.scene.init();
+      HSO.world.init();
+      HSO.pointer.init();
+      HSO.vkb.init();
+      HSO.dock.init();
+      HSO.wireGlobals();
+      this.wireStart();
+      this.wireStatic();
+      this.applySafeArea();
+      this.checkEnvironment();
+      requestAnimationFrame(loop);
+    },
+
+    /** Безопасные зоны экрана (вырезы, закругления) → CSS-переменные */
+    applySafeArea() {
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);visibility:hidden";
+      document.body.appendChild(probe);
+      const cs = getComputedStyle(probe);
+      const t = parseFloat(cs.paddingTop) || 0;
+      const r = parseFloat(cs.paddingRight) || 0;
+      const b = parseFloat(cs.paddingBottom) || 0;
+      const l = parseFloat(cs.paddingLeft) || 0;
+      probe.remove();
+      const de = document.documentElement.style;
+      de.setProperty("--safe-t", t + "px");
+      de.setProperty("--safe-r", r + "px");
+      de.setProperty("--safe-b", b + "px");
+      de.setProperty("--safe-l", l + "px");
+    },
+
+    /**
+     * Проверка HTTPS: если открыли по http://<LAN-IP>, камера и датчики
+     * работать не будут — честно предупреждаем и подсказываем решение.
+     */
+    checkSecureContext() {
+      const host = location.hostname || "";
+      const isLan = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) &&
+                    host !== "127.0.0.1" && !location.protocol.startsWith("https");
+      if (HSO.const.IS_SECURE) return;
+      UI.setCheck("chkHttps", "warn", "no HTTPS");
+      UI.setCheck("chkCam", "warn", "нужен HTTPS");
+      const banner = document.createElement("div");
+      banner.style.cssText = "position:relative;z-index:2;margin:0 0 12px;padding:10px 12px;" +
+        "border-radius:14px;background:rgba(255,176,32,.14);border:1px solid rgba(255,176,32,.42);" +
+        "font-size:11.5px;line-height:1.45;color:#ffe0a8;text-align:left";
+      banner.innerHTML = "<b>Небезопасный контекст.</b> Chrome отключит камеру и гироскоп. " +
+        (isLan
+          ? "Запустите <code>python3 tools/serve_https.py</code> и откройте <b>https</b>://" + host + ":8443/index.html"
+          : "Откройте страницу по HTTPS или через localhost.");
+      const card = document.querySelector("#startScreen .start-card");
+      if (card) card.insertBefore(banner, card.querySelector(".start-actions"));
+    },
+
+    checkEnvironment() {
+      this.checkSecureContext();
+      const secure = HSO.const.IS_SECURE;
+      UI.setCheck("chkHttps", secure ? "ok" : "warn", secure ? "secure" : "no HTTPS");
+      if (!secure) {
+        HSO.toast.show("Нужен HTTPS или localhost для камеры и датчиков", "warn", 5200);
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        UI.setCheck("chkCam", "bad", "нет API");
+      } else {
+        UI.setCheck("chkCam", "", "готово");
+      }
+      if (!HSO.sensors.supported) {
+        UI.setCheck("chkOri", "bad", "нет");
+      } else {
+        UI.setCheck("chkOri", "", HSO.sensors.needsPermission ? "спросим" : "готово");
+      }
+      if (typeof window.DeviceMotionEvent !== "undefined") {
+        // ничего — используем orientation
+      }
+      UI.setCheck("chkHands", "", "загрузится");
+    },
+
+    wireStart() {
+      const btn = document.getElementById("btnLaunch");
+      if (btn) btn.addEventListener("click", () => this.launch(), { passive: true });
+
+      // Ссылка на APK: одно нажатие = скачивание.
+      // Если файла нет рядом с index.html (открыли из одного файла),
+      // пробуем сборку на GitHub и честно сообщаем, если не нашли.
+      const apk = document.getElementById("apkLink");
+      if (apk) {
+        const href = apk.getAttribute("href") || "";
+        const useRepo = () => {
+          apk.setAttribute("href", GitHub.apkUrl);
+          apk.setAttribute("download", "HorizonSpatialOS.apk");
+          const note = apk.querySelector("small");
+          if (note) note.textContent = "· из репозитория";
+        };
+        try {
+          if (typeof fetch === "function" && href) {
+            fetch(href, { method: "HEAD" })
+              .then((r) => { if (!r.ok) useRepo(); })
+              .catch(useRepo);
+          } else if (!href) {
+            useRepo();
+          }
+        } catch (e) { /* оставляем локальную ссылку как есть */ }
+        apk.addEventListener("click", () => {
+          if (HSO.camera.isInApp()) {
+            HSO.toast.show("Вы уже в приложении — APK установлен", "ok", 2600);
+            return;
+          }
+          HSO.toast.show("Скачивание APK…", "ok", 2600);
+        });
+      }
+    },
+
+    wireStatic() {
+      // Шторка помощи
+      const hs = document.getElementById("helpSheet");
+      if (hs) hs.addEventListener("click", (e) => {
+        if (e.target === hs) UI.closeModal();
+      });
+      const hc = document.getElementById("btnHelpClose");
+      if (hc) hc.addEventListener("click", () => UI.closeModal());
+      const cal = document.getElementById("btnCalib");
+      if (cal) cal.addEventListener("click", () => {
+        HSO.sensors.reset();
+        UI.closeModal();
+      });
+      const resetLayout = document.getElementById("btnResetLayout");
+      if (resetLayout) resetLayout.addEventListener("click", () => {
+        HSO.dragWin.resetLayout();
+        UI.closeModal();
+      });
+      const exitVr = document.getElementById("btnExitVr");
+      if (exitVr) exitVr.addEventListener("click", () => UI.exitVr());
+      const calibMarks = document.getElementById("btnCalibMarks");
+      if (calibMarks) calibMarks.addEventListener("click", () => UI.toggleCalib());
+
+      // После разблокировки системного UI (immersive) — вернуть полный экран
+      document.addEventListener("fullscreenchange", () => {
+        if (!document.fullscreenElement && S.started) {
+          document.body.classList.remove("body-lock");
+          document.getElementById("stereoRoot").classList.remove("on");
+          const start = document.getElementById("startScreen");
+          if (start) {
+            start.classList.remove("hidden", "gone");
+            const btn = document.getElementById("btnLaunch");
+            if (btn) { btn.disabled = false; btn.textContent = "Запустить Meta Horizon OS"; }
+          }
+          S.started = false;
+          HSO.toast.show("Полный экран выключен — система на паузе", "info", 2400);
+        }
+      });
+      // Поворот экрана
+      const checkRot = () => {
+        const w = window.innerWidth, h = window.innerHeight;
+        const portrait = h > w * 1.02;
+        const warn = document.getElementById("rotWarn");
+        if (warn) warn.classList.toggle("on", portrait && !S.started);
+      };
+      window.addEventListener("resize", checkRot);
+      checkRot();
+      // Клавиатуры: авто-открытие виртуальной при фокусе поля ввода
+      document.addEventListener("focusin", (e) => {
+        const t = e.target;
+        if (!t) return;
+        // Клавиатура открывается только по явному тапу (Pointer.beginFieldInput),
+        // иначе фокус от readOnly = false «дёргал» бы её повторно.
+        if ((t.tagName === "INPUT" || t.tagName === "TEXTAREA") && S.started &&
+            !HSO.const.IS_TOUCH && !S.vkbOpen) {
+          HSO.vkb.attachTo(t);
+        }
+      }, true);
+    },
+
+    /** Полный запуск ОС */
+    async launch() {
+      if (this.launching) return;
+      this.launching = true;
+      const btn = document.getElementById("btnLaunch");
+      if (btn) { btn.disabled = true; btn.textContent = "Запуск…"; }
+      // Страховка: если разрешения «зависли» — стартуем всё равно через 12 с
+      const watchdog = setTimeout(() => {
+        if (!S.started) { this.enterOS(); this.launching = false; }
+      }, 12000);
+
+      // 1. Fullscreen
+      await this.requestFullscreen();
+
+      // 2. Ориентация — попытаться залочить ландшафт
+      await this.lockOrientation();
+
+      // 3. Датчики
+      const okSens = await HSO.sensors.request();
+      UI.setCheck("chkOri", okSens ? "ok" : "bad", okSens ? "on" : "нет");
+
+      // 4. Камера
+      const okCam = await HSO.camera.start();
+      UI.setCheck("chkCam", okCam ? "ok" : "bad", okCam ? "on" : "нет");
+
+      // 5. Трекинг рук (после камеры)
+      if (okCam) {
+        HSO.hands.start().then((ok) => {
+          UI.setCheck("chkHands", ok ? "ok" : "bad", ok ? "on" : "выкл");
+        });
+      } else {
+        UI.setCheck("chkHands", "warn", "без камеры");
+      }
+
+      // 6. Экран
+      clearTimeout(watchdog);
+      await this.enterOS();
+      this.launching = false;
+    },
+
+    requestFullscreen() {
+      return new Promise((resolve) => {
+        const d = document.documentElement;
+        const req = d.requestFullscreen || d.webkitRequestFullscreen || d.mozRequestFullScreen ||
+                    d.msRequestFullscreen;
+        if (!req) return resolve(false);
+        let p;
+        try { p = req.call(d, { navigationUI: "hide" }); }
+        catch (e) { try { p = req.call(d); } catch (e2) { return resolve(false); } }
+        if (p && p.then) {
+          p.then(() => resolve(true)).catch(() => resolve(false));
+        } else resolve(true);
+      });
+    },
+
+    async lockOrientation() {
+      try {
+        const so = screen.orientation;
+        if (so && so.lock) {
+          await so.lock("landscape").catch(() => {});
+        } else if (screen.lockOrientation) {
+          screen.lockOrientation("landscape");
+        }
+      } catch (e) { /* не критично */ }
+    },
+
+    async enterOS() {
+      S.started = true;
+      const start = document.getElementById("startScreen");
+      if (start) {
+        start.classList.add("gone");
+        setTimeout(() => start.classList.add("hidden"), 700);
+      }
+      const root = document.getElementById("stereoRoot");
+      if (root) root.classList.add("on");
+      document.body.classList.add("body-lock");
+      // Пересчёт раскладки после смены ориентации
+      setTimeout(() => {
+        HSO.layout.recalc();
+        HSO.camera.syncCanvasSize();
+        HSO.wm.relayout(false);
+      }, 220);
+      setTimeout(() => {
+        HSO.layout.recalc();
+        HSO.camera.syncCanvasSize();
+        HSO.wm.relayout(true);
+      }, 900);
+
+      // Приветствие + стартовое окно «Библиотека приложений»
+      HSO.toast.show("Horizon Spatial OS запущен · Stereo SBS", "ok", 2600);
+      setTimeout(() => {
+        if (!HSO.wm.isOpen("library")) HSO.wm.open("library");
+      }, 620);
+
+      // Удержание бодрствования (не везде доступно)
+      const keepAwake = async () => {
+        if (navigator.wakeLock && navigator.wakeLock.request) {
+          try { await navigator.wakeLock.request("screen"); } catch (e) {}
+        }
+      };
+      keepAwake();
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") keepAwake();
+      });
+      // Держим экран не выключенным через видео-хаки не нужно — wakeLock выше.
+      // Гидроскоп-нуль
+      setTimeout(() => { if (HSO.sensors && HSO.sensors.base) HSO.sensors.reset(true); }, 1200);
+      // Блокировка контекстного меню (долгое нажатие)
+      document.addEventListener("contextmenu", (e) => e.preventDefault());
+    }
+  };
+
+  /* Глобальные мосты для модулей */
+  HSO.wireGlobals = function () {
+    HSO.pointer.screen = HSO.pointer.screen || { x: 0, y: 0 };
+    // Ручные команды для отладки из консоли
+    window.hsoOpen = (id) => HSO.wm.open(id);
+    window.hsoClose = (id) => HSO.wm.close(id);
+    window.hsoMode = (m) => HSO.scene.setMode(m);
+    window.hsoReset = () => HSO.sensors.reset();
+    window.hsoMockHand = (on) => on ? HSO.handsLib.mockStart() : HSO.handsLib.mockStop();
+
+    // Возврат в приложение — мягкая автоцентровка (чтобы окна не «уехали»)
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && S.started) {
+        setTimeout(() => HSO.sensors.autoReset(), 260);
+        HSO.camera.syncCanvasSize();
+        HSO.layout.recalc();
+        HSO.wm.relayout(true);
+      }
+    });
+    // Пересборка ссылок компонентов после клонирования структур
+    HSO.rebuildEyeRefs = function () {
+      HSO.camera.canvases = HSO.eyes.both("[data-ptc]");
+      HSO.camera.ctxs = HSO.camera.canvases.map((c) => c.getContext("2d", { alpha: false, desynchronized: true }));
+      HSO.world.cacheRefs();
+      HSO.scene.starLayers = HSO.eyes.both("[data-stars]");
+      HSO.scene.emberLayers = HSO.eyes.both("[data-embers]");
+      HSO.scene.buildStars();
+      HSO.scene.buildEmbers();
+    };
+  };
+
+  // Мостик: Gestures сохраняет последний g
+  HSO.onCameraFail = function (msg) {
+    UI.setCheck("chkCam", "bad", "ошибка");
+    UI.setCheck("chkHands", "warn", "без камеры");
+  };
+
+  /* Стартуем после DOMContentLoaded */
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => Boot.init());
+  } else {
+    Boot.init();
+  }
+  HSO.boot = Boot;
+})();
+</script>

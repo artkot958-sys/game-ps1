@@ -1,0 +1,439 @@
+<script>
+"use strict";
+/* ==========================================================================
+   LAYOUT + WINDOW MANAGER
+   Изогнутая раскладка до 3 окон, свободное перетаскивание, оживление.
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { $, $$, clamp, lerp, damp, el, esc, SVG, raf } = HSO.util;
+  const S = HSO.state;
+  const Eyes = HSO.eyes;
+  const APPS = HSO.apps;
+
+  const PERSPECTIVE = 1250;   // должен совпадать с perspective в CSS
+
+  /* ------------------------------------------------------------------------
+     LAYOUT — вычисление мест в пространстве
+     ------------------------------------------------------------------------ */
+  const Layout = {
+    P: PERSPECTIVE,
+    eyeW: 0, eyeH: 0,
+    recalc() {
+      const eye = Eyes.left;
+      if (!eye) return;
+      const r = eye.getBoundingClientRect();
+      this.eyeW = r.width || 1;
+      this.eyeH = r.height || 1;
+      S.eyeW = this.eyeW;
+      S.eyeH = this.eyeH;
+      document.documentElement.style.setProperty("--eye-w", (this.eyeW / window.innerWidth) * 100 + "%");
+      // Ширина глаза = половина экрана даже до первой отрисовки (CSS flex 50%)
+    },
+    /** Базовый размер окна */
+    baseSize(expanded) {
+      const w = clamp(this.eyeW * (expanded ? 0.72 : 0.58), 240, 980);
+      let h = w * 0.78;
+      const maxH = this.eyeH * (expanded ? 0.78 : 0.66);
+      if (h > maxH) h = maxH;
+      return { w: Math.round(w), h: Math.round(h) };
+    },
+    /**
+     * Позиции для открытых окон.
+     * 1 окно  — по центру.
+     * 2 окна  — плотная пара (активное слева).
+     * 3 окна  — «веер» как в Horizon OS: центральное окно впереди,
+     *           боковые развёрнуты внутрь и уведены назад.
+     * Гарантия: суммарная ширина всегда ≤ ширины глаза, поэтому окна
+     * не обрезаются ни на одном телефоне.
+     */
+    slots(list, activeId) {
+      const n = Math.min(list.length, 3);
+      const out = new Map();
+      if (!n) return out;
+      const active = list.find((w) => w.id === activeId) || list[list.length - 1];
+      const others = list.filter((w) => w !== active);
+      const baseY = -this.eyeH * 0.045;
+
+      if (n === 1) {
+        const s = this.baseSize(active.expanded);
+        out.set(active.id, { x: 0, y: baseY, z: 0, ry: 0, w: s.w, h: s.h });
+        return out;
+      }
+
+      if (n === 2) {
+        const s = this.baseSize(false);
+        // 2 окна рядом должны уложиться в 100% ширины глаза
+        const w = Math.round(Math.min(s.w, this.eyeW * 0.475));
+        const h = Math.round(Math.min(s.h, this.eyeH * 0.62));
+        out.set(active.id, { x: -w * 0.505, y: baseY, z: -w * 0.05, ry: 9, w: w, h: h });
+        if (others[0]) out.set(others[0].id, { x: w * 0.505, y: baseY, z: -w * 0.05, ry: -9, w: w, h: h });
+        return out;
+      }
+
+      // Три окна: центральное + две «створки»
+      const cw = Math.round(Math.min(this.eyeW * 0.50, 900));
+      const ch = Math.round(Math.min(cw * 0.78, this.eyeH * 0.62));
+      const sw = Math.round(cw * 0.86);
+      const sh = Math.round(ch * 0.92);
+      out.set(active.id, { x: 0, y: baseY, z: 0, ry: 0, w: cw, h: ch });
+      if (others[0]) out.set(others[0].id, { x: -cw * 0.56, y: baseY, z: -cw * 0.33, ry: 27, w: sw, h: sh });
+      if (others[1]) out.set(others[1].id, { x: cw * 0.56, y: baseY, z: -cw * 0.33, ry: -27, w: sw, h: sh });
+      return out;
+    }
+  };
+
+  /* ------------------------------------------------------------------------
+     WINDOW
+     ------------------------------------------------------------------------ */
+  let winSeq = 0;
+
+  class Win {
+    constructor(id, opts) {
+      const def = APPS[id];
+      this.id = id;
+      this.def = def;
+      this.uid = id + "-" + (++winSeq);
+      this.x = 0; this.y = 0; this.z = 0;
+      this.ry = 0; this.rx = 0;
+      this.tx = 0; this.ty = 0; this.tz = 0; this.try_ = 0;
+      this.w = 420; this.h = 300;
+      this.tw = 420; this.th = 300;
+      this.opacity = 0; this.targetOpacity = 1;
+      this.scale = 0.82; this.targetScale = 1;
+      this.focused = false;
+      this.expanded = false;
+      this.minimized = false;
+      this.dragging = false;
+      this.closing = false;
+      this.free = false;          // позиция задана пользователем
+      this.userRy = 0;            // собственный поворот окна (кнопки ↺/↻)
+      this.leftNode = null;
+      this.rightNode = null;
+      this.state = {};            // состояние приложения
+      this.app = null;
+      this.dirty = true;
+      this.mass = HSO.appsRegistry && HSO.appsRegistry[id] ? 1 : 1;
+    }
+
+    /* ---- жизненный цикл ---- */
+    mount() {
+      const a = APPS[this.id] || { name: this.id, title: this.id, sub: "", color: ["#0081fb", "#0050b8"] };
+      const icon = HSO.appIcons && HSO.appIcons[this.id] ? HSO.appIcons[this.id] : SVG.globe;
+      const node = el("div", "win");
+      node.dataset.winId = this.id;
+      node.setAttribute("role", "dialog");
+      node.setAttribute("aria-label", a.title);
+      node.innerHTML =
+        '<div class="win-glow"></div>' +
+        '<div class="win-shell">' +
+          '<div class="win-head">' +
+            '<div class="win-ico" style="background:linear-gradient(150deg,' + a.color[0] + ',' + a.color[1] + ')">' + icon + "</div>" +
+            '<div class="win-title">' + esc(a.title) +
+              '<div class="win-sub">' + esc(a.sub) + "</div>" +
+            "</div>" +
+            '<div class="win-tools">' +
+              '<button class="win-btn rotate" type="button" data-act="win:rotL" data-win="' + this.id + '" aria-label="Повернуть влево">' + SVG.rotL + "</button>" +
+              '<button class="win-btn rotate" type="button" data-act="win:rotR" data-win="' + this.id + '" aria-label="Повернуть вправо">' + SVG.rotR + "</button>" +
+              '<button class="win-btn" type="button" data-act="win:min" data-win="' + this.id + '" aria-label="Свернуть">' + SVG.minus + "</button>" +
+              '<button class="win-btn" type="button" data-act="win:expand" data-win="' + this.id + '" aria-label="Развернуть">' + SVG.expand + "</button>" +
+              '<button class="win-btn close" type="button" data-act="win:close" data-win="' + this.id + '" aria-label="Закрыть">' + SVG.close + "</button>" +
+            "</div>" +
+          "</div>" +
+          '<div class="win-grab-top" data-act="win:grab" data-win="' + this.id + '">' +
+            '<i class="dot"></i><i class="dot"></i><i class="dot"></i>' +
+          "</div>" +
+          '<div class="win-body"><div class="win-content" data-content></div></div>' +
+          '<div class="win-grab-bottom" data-act="win:grab" data-win="' + this.id + '">' +
+            '<span class="lbl-l"><i></i><i></i><i></i></span>' +
+            '<i class="dot"></i><i class="dot"></i><i class="dot"></i>' +
+            '<span class="lbl">GRAB</span>' +
+          "</div>" +
+        "</div>";
+
+      const worldL = Eyes.left && Eyes.left.querySelector("[data-world]");
+      const worldR = Eyes.right && Eyes.right.querySelector("[data-world]");
+      if (!worldL) return;
+      worldL.appendChild(node);
+      this.leftNode = node;
+      if (worldR) {
+        const clone = node.cloneNode(true);
+        clone.setAttribute("aria-hidden", "true");
+        worldR.appendChild(clone);
+        this.rightNode = clone;
+      }
+      this.applySize();
+      this.render(true);
+    }
+
+    applySize() {
+      [this.leftNode, this.rightNode].forEach((n) => {
+        if (!n) return;
+        n.style.width = this.w + "px";
+        n.style.height = this.h + "px";
+        n.style.marginLeft = (-this.w / 2) + "px";
+        n.style.marginTop = (-this.h / 2) + "px";
+      });
+    }
+
+    /** Пара узлов по селектору */
+    q(sel) {
+      const l = this.leftNode ? this.leftNode.querySelector(sel) : null;
+      const r = this.rightNode ? this.rightNode.querySelector(sel) : null;
+      return { l: l, r: r };
+    }
+    /** Применить к обоим узлам */
+    both(sel, fn) {
+      const p = this.q(sel);
+      if (p.l) fn(p.l, "l");
+      if (p.r) fn(p.r, "r");
+    }
+    html(sel, html) {
+      this.both(sel, (n) => { n.innerHTML = html; });
+    }
+
+    setTarget(pos, animate) {
+      this.tx = pos.x; this.ty = pos.y; this.tz = pos.z;
+      this.try_ = (pos.ry || 0) + (this.userRy || 0);
+      if (pos.w && pos.w !== this.tw) { this.tw = pos.w; }
+      if (pos.h && pos.h !== this.th) { this.th = pos.h; }
+      if (!animate) {
+        this.x = this.tx; this.y = this.ty; this.z = this.tz; this.ry = this.try_;
+        if (pos.w) this.w = pos.w;
+        if (pos.h) this.h = pos.h;
+        this.applySize();
+      }
+      this.dirty = true;
+    }
+
+    render(dt) {
+      const d = clamp(dt || 0.016, 0.004, 0.08);
+      // плавное сближение (экспоненциальное сглаживание, независимое от fps)
+      const ease = this.dragging ? 1 : clamp(1 - Math.exp(-8.5 * d), 0.02, 0.6);
+      const easeOp = clamp(1 - Math.exp(-12 * d), 0.02, 0.6);
+      this.x = lerp(this.x, this.tx, ease);
+      this.y = lerp(this.y, this.ty, ease);
+      this.z = lerp(this.z, this.tz, ease);
+      this.ry = lerp(this.ry, this.try_, ease);
+      this.w = lerp(this.w, this.tw, ease);
+      this.h = lerp(this.h, this.th, ease);
+      this.opacity = lerp(this.opacity, this.targetOpacity, easeOp);
+      this.scale = lerp(this.scale, this.targetScale, easeOp);
+      this.applySize();
+      const cls = this.focused ? "win alive focused" : "win alive";
+      const hot = HSO.pointer && HSO.pointer.hoverWin === this.id;
+      const tf =
+        "translate3d(" + this.x.toFixed(2) + "px," + this.y.toFixed(2) + "px," + this.z.toFixed(2) + "px) " +
+        "rotateY(" + this.ry.toFixed(2) + "deg) rotateX(" + this.rx.toFixed(2) + "deg) " +
+        "scale(" + this.scale.toFixed(4) + ")";
+      const op = this.opacity.toFixed(3);
+      [this.leftNode, this.rightNode].forEach((n) => {
+        if (!n) return;
+        n.style.transform = tf;
+        n.style.opacity = op;
+        n.classList.toggle("focused", this.focused);
+        n.classList.toggle("hovered", !!hot);
+        n.classList.toggle("dragging", this.dragging);
+      });
+      if (this.app && this.app.tick) this.app.tick(this, d);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     WINDOW MANAGER
+     ------------------------------------------------------------------------ */
+  const WM = {
+    wins: new Map(),
+    order: [],
+    MAX: 3,
+
+    get(id) { return this.wins.get(id) || null; },
+    isOpen(id) { const w = this.wins.get(id); return !!w && !w.closing; },
+
+    open(id, opts) {
+      if (!APPS[id]) return null;
+      const existing = this.wins.get(id);
+      if (existing && !existing.closing) {
+        if (existing.minimized) this.restore(id);
+        this.focus(id);
+        return existing;
+      }
+      // ограничение: не более 3 окон одновременно (как в Horizon OS)
+      const live = this.order.filter((oid) => { const w = this.wins.get(oid); return w && !w.closing; });
+      while (live.length >= this.MAX) {
+        const victim = live.shift();
+        this.close(victim, true);
+        HSO.toast.show("Окно «" + (APPS[victim] ? APPS[victim].name : victim) + "» скрыто — максимум 3 окна", "info", 2400);
+      }
+
+      const w = new Win(id, opts);
+      this.wins.set(id, w);
+      this.order.push(id);
+      w.mount();
+      w.targetOpacity = 1;
+      w.targetScale = 0.84;
+      w.scale = 0.84;
+      // стартовая позиция: из дока (эффект «вылета»)
+      w.x = 0; w.y = Layout.eyeH * 0.55; w.z = -260;
+      w.tx = 0; w.ty = Layout.eyeH * 0.55; w.tz = -260;
+      this.focus(id, true);
+      this.relayout(true);
+      S.activeWindow = id;
+      this.updateDock();
+      if (HSO.appRegistry && HSO.appRegistry[id]) {
+        try {
+          w.app = HSO.appRegistry[id];
+          if (w.app.init) w.app.init(w);
+        } catch (e) {
+          console.warn("[HSO] app init failed:", id, e);
+        }
+      }
+      raf(() => { w.targetScale = 1; w.scale = 1.06; });
+      return w;
+    },
+
+    close(id, silent) {
+      const w = this.wins.get(id);
+      if (!w) return;
+      w.closing = true;
+      w.targetOpacity = 0;
+      w.targetScale = 0.86;
+      const node = w.leftNode, nodeR = w.rightNode;
+      setTimeout(() => {
+        if (node && node.parentNode) node.parentNode.removeChild(node);
+        if (nodeR && nodeR.parentNode) nodeR.parentNode.removeChild(nodeR);
+      }, 340);
+      setTimeout(() => {
+        this.wins.delete(id);
+        this.order = this.order.filter((x) => x !== id);
+        if (S.activeWindow === id) {
+          const rest = this.order.filter((x) => this.wins.has(x));
+          S.activeWindow = rest.length ? rest[rest.length - 1] : null;
+          this.relayout(true);
+        }
+        this.updateDock();
+      }, 350);
+      if (w.app && w.app.destroy) { try { w.app.destroy(w); } catch (e) {} }
+    },
+
+    minimize(id) {
+      const w = this.wins.get(id);
+      if (!w) return;
+      w.minimized = true;
+      w.targetOpacity = 0;
+      w.targetScale = 0.7;
+      w.tz = -600;
+      w.tx = 0;
+      w.ty = -Layout.eyeH * 0.5;
+      setTimeout(() => {
+        if (w.leftNode) w.leftNode.classList.add("minimized");
+        if (w.rightNode) w.rightNode.classList.add("minimized");
+      }, 320);
+      if (S.activeWindow === id) {
+        const rest = this.order.filter((x) => x !== id && this.wins.has(x) && !this.wins.get(x).minimized);
+        S.activeWindow = rest.length ? rest[rest.length - 1] : null;
+        this.relayout(true);
+      }
+      this.updateDock();
+    },
+
+    restore(id) {
+      const w = this.wins.get(id);
+      if (!w) return;
+      w.minimized = false;
+      w.targetOpacity = 1;
+      w.targetScale = 1;
+      if (w.leftNode) w.leftNode.classList.remove("minimized");
+      if (w.rightNode) w.rightNode.classList.remove("minimized");
+      w.y = Layout.eyeH * 0.5; w.ty = w.y; w.tz = -400;
+      this.relayout(true);
+    },
+
+    toggleMin(id) {
+      const w = this.wins.get(id);
+      if (!w) return;
+      if (w.minimized) { this.restore(id); this.focus(id); }
+      else this.minimize(id);
+    },
+
+    focus(id, silent) {
+      const w = this.wins.get(id);
+      if (!w || w.closing) return;
+      S.activeWindow = id;
+      this.wins.forEach((x, k) => { x.focused = k === id; });
+      if (!silent) this.relayout(true);
+      this.updateDock();
+    },
+
+    toggleExpand(id) {
+      const w = this.wins.get(id);
+      if (!w) return;
+      w.expanded = !w.expanded;
+      this.relayout(true);
+    },
+
+    /** Пересчёт позиций всех живых окон */
+    relayout(animate) {
+      const live = this.order
+        .map((id) => this.wins.get(id))
+        .filter((w) => w && !w.closing && !w.minimized)
+        .slice(-3);
+      if (!live.length) { this.updateDock(); return; }
+      const active = S.activeWindow && live.find((w) => w.id === S.activeWindow) ? S.activeWindow : live[live.length - 1].id;
+      if (S.activeWindow !== active) S.activeWindow = active;
+      const slots = Layout.slots(live, active);
+      live.forEach((w) => {
+        if (w.dragging) return;
+        // Пользователь вручную переставил окно — не дёргаем его раскладкой.
+        // Вернуть в строй можно кнопкой «Сбросить раскладку».
+        if (w.free) return;
+        const s = slots.get(w.id);
+        if (!s) return;
+        if (w.userRy) s.ry = (s.ry || 0) + w.userRy;
+        w.setTarget(s, animate);
+      });
+      this.updateDock();
+    },
+
+    /** Открыть/закрыть по тапу на иконку дока */
+    toggle(id) {
+      const w = this.wins.get(id);
+      if (!w || w.closing) return this.open(id);
+      if (w.minimized) { this.restore(id); this.focus(id); return; }
+      if (S.activeWindow === id) this.minimize(id);
+      else this.focus(id);
+    },
+
+    updateDock() {
+      if (HSO.dock && HSO.dock.refreshBadges) HSO.dock.refreshBadges();
+      const dockApps = Eyes.both(".dock-app");
+      dockApps.forEach((b) => {
+        const id = b.dataset.app;
+        const w = this.wins.get(id);
+        const open = !!w && !w.closing && !w.minimized;
+        b.classList.toggle("active", open && S.activeWindow === id);
+        b.classList.toggle("running", !!w && !w.closing);
+      });
+    },
+
+    render(dt) {
+      this.wins.forEach((w) => w.render(dt));
+    },
+
+    /** Ближайшее (по глубине) окно под точкой — для фокуса */
+    pick(px, py) {
+      if (!document.elementFromPoint) return null;
+      let node = null;
+      try { node = document.elementFromPoint(px, py); } catch (e) { return null; }
+      if (!node) return null;
+      const winNode = node.closest ? node.closest(".win") : null;
+      if (!winNode) return null;
+      return this.wins.get(winNode.dataset.winId) || null;
+    }
+  };
+
+  HSO.layout = Layout;
+  HSO.wm = WM;
+  HSO.Win = Win;
+})();
+</script>

@@ -1,0 +1,254 @@
+<script>
+"use strict";
+/* ==========================================================================
+   HORIZON SPATIAL OS · CORE
+   Утилиты, состояние, синхронизация глаз, уведомления.
+   ========================================================================== */
+(function () {
+  const HSO = (window.HSO = window.HSO || {});
+  HSO.version = "1.0.0";
+
+  /* ------------------------------------------------------------------------
+     0. КОНСТАНТЫ
+     ------------------------------------------------------------------------ */
+  const IS_TOUCH = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+  const IS_ANDROID = /Android/i.test(navigator.userAgent);
+  const IS_FILE = location.protocol === "file:";
+  const IS_SECURE = location.protocol === "https:" ||
+                    location.hostname === "localhost" ||
+                    location.hostname === "127.0.0.1" ||
+                    location.hostname === "appassets.androidplatform.net";
+
+  const APPS = {
+    library: { name: "Библиотека", title: "App Library", sub: "Все приложения", color: ["#00c2ff", "#0070e0"] },
+    browser: { name: "Браузер", title: "Meta Quest Browser", sub: "Веб и медиа", color: ["#0081fb", "#0046b8"] },
+    calc:    { name: "Калькулятор", title: "Калькулятор", sub: "Быстрые вычисления", color: ["#3aa0ff", "#0057b8"] },
+    notes:   { name: "Заметки", title: "Заметки", sub: "Задачи и списки", color: ["#00d4a8", "#00806a"] },
+    gallery: { name: "Галерея", title: "Галерея и медиа", sub: "Фото и видео", color: ["#a45cff", "#5a2bd0"] }
+  };
+  const DEFAULT_LAYOUT = ["library", "browser", "calc", "notes", "gallery"];
+
+  const STORE_KEYS = {
+    notes: "hso.notes.v1",
+    calc: "hso.calc.v1",
+    layout: "hso.layout.v1",
+    mode: "hso.mode.v1",
+    prefs: "hso.prefs.v1",
+    browser: "hso.browser.v1"
+  };
+
+  /* ------------------------------------------------------------------------
+     1. УТИЛИТЫ
+     ------------------------------------------------------------------------ */
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel));
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * dt));
+  const now = () => performance.now();
+  const deg = (d) => (d * Math.PI) / 180;
+  const uid = (p) => (p || "id") + "-" + Math.random().toString(36).slice(2, 9);
+  const isNum = (n) => typeof n === "number" && isFinite(n);
+  const raf = (fn) => requestAnimationFrame(fn);
+
+  function el(tag, cls, html) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (html != null) n.innerHTML = html;
+    return n;
+  }
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function safeJSON(str, def) {
+    try { const v = JSON.parse(str); return v == null ? def : v; } catch (e) { return def; }
+  }
+  const Store = {
+    get(k, def) {
+      try { const v = localStorage.getItem(k); return v == null ? def : safeJSON(v, def); }
+      catch (e) { return def; }
+    },
+    set(k, v) {
+      try { localStorage.setItem(k, JSON.stringify(v)); return true; }
+      catch (e) { return false; }
+    }
+  };
+
+  const SVG = {
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4.6h6V7"/><path d="M6.5 7l.9 12.6a1.6 1.6 0 0 0 1.6 1.4h6a1.6 1.6 0 0 0 1.6-1.4L17.5 7"/><path d="M10.4 11v6M13.6 11v6"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+    minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+    expand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5"/><path d="M15 20h5v-5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>',
+    fwd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg>',
+    reload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 1 0-2.4 5.7"/><path d="M20 4.5v7h-7"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 4 5.3 4 8.5s-1.4 6.1-4 8.5c-2.6-2.4-4-5.3-4-8.5s1.4-6.1 4-8.5z"/></svg>',
+    note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h9l4.5 4.5v12.5H6z"/><path d="M14.5 3.5V8H19"/><path d="M8.8 12h7M8.8 15.4h5"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4.2 19.5 12 6 19.8z"/></svg>',
+    cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5h3.2L8 5.5h8l1.8 2H21v11H3z"/><circle cx="12" cy="13" r="3.4"/></svg>',
+    ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4.5 4.5L19 7"/></svg>',
+    err: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v5"/><circle cx="12" cy="16.4" r="1" fill="currentColor"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 21 20H3z"/><path d="M12 10v4.4"/><circle cx="12" cy="17.4" r="1" fill="currentColor"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1" fill="currentColor"/></svg>',
+    rotL: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9a9 9 0 0 1 15 4"/><path d="M4 4.5V9h4.5"/></svg>',
+    rotR: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 9a9 9 0 0 0-15 4"/><path d="M20 4.5V9h-4.5"/></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 19h16"/></svg>',
+    sparkle: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l1.9 6.1 6.1 1.9-6.1 1.9L12 18.6l-1.9-6.1L4 10.6l6.1-1.9z"/></svg>',
+    grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
+    photo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="8.6" cy="9.6" r="1.6"/><path d="m4 17 5.2-4.6 3.6 3.2 3-2.6L20 17"/></svg>'
+  };
+
+  /* ------------------------------------------------------------------------
+     2. СОСТОЯНИЕ
+     ------------------------------------------------------------------------ */
+  const State = {
+    started: false,
+    mode: "passthrough",
+    handsReady: false,
+    handTrackActive: false,
+    handVisible: false,
+    gesture: "none",
+    pointerActive: false,
+    pointerX: 0,
+    pointerY: 0,
+    pointerHotEl: null,
+    pointerDown: false,
+    windows: new Map(),
+    zTop: 10,
+    activeWindow: null,
+    fps: 0,
+    trackingFps: 0,
+    eyeW: 0,
+    eyeH: 0,
+    longW: 0,
+    longH: 0,
+    isLandscape: false,
+    vkbTarget: null,
+    vkbOpen: false,
+    drag: null,
+    modalOpen: false,
+    sensor: { yaw: 0, pitch: 0, roll: 0, yawS: 0, pitchS: 0, rollS: 0,
+              yawOff: 0, pitchOff: 0, has: false, raw: null, alpha: null, source: "none" },
+    camera: { ready: false, error: null, facing: "environment" },
+    handedness: "Right",
+    lastGunFire: 0,
+    lastClap: 0,
+    lastPinch: 0,
+    pinchHeld: false
+  };
+  HSO.state = State;
+  HSO.apps = APPS;
+
+  /* ------------------------------------------------------------------------
+     3. СИНХРОНИЗАЦИЯ ГЛАЗ
+     ------------------------------------------------------------------------
+     Левый глаз — «эталон»: на нём висят обработчики, в нём живут окна.
+     Правый глаз строится структурным клоном и обновляется:
+       * целиком — при рождении/удалении окна;
+       * точечно — через refs каждого компонента (оба узла сразу);
+       * по path — при hover/классах (структура клонов идентична).
+     ------------------------------------------------------------------------ */
+  const Eyes = {
+    left: null,
+    right: null,
+    init() {
+      this.left = document.getElementById("eyeL");
+      this.right = document.getElementById("eyeR");
+      this.cloneStructure();
+    },
+    /** Однократное построение правого глаза из левого */
+    cloneStructure() {
+      if (!this.left || !this.right) return;
+      this.right.innerHTML = "";
+      const frag = document.createDocumentFragment();
+      Array.prototype.forEach.call(this.left.children, (node) => {
+        if (node.classList && node.classList.contains("render")) return;
+        frag.appendChild(node.cloneNode(true));
+      });
+      this.right.appendChild(frag);
+      this.right.setAttribute("aria-hidden", "true");
+    },
+    /** Клонировать произвольный новый узел в правый глаз (для окон) */
+    cloneNode(node) {
+      const c = node.cloneNode(true);
+      const rightWorld = this.right && this.right.querySelector("[data-world]");
+      if (rightWorld) rightWorld.appendChild(c);
+      return c;
+    },
+    both(selector) {
+      const out = [];
+      [this.left, this.right].forEach((eye) => {
+        if (eye) out.push.apply(out, $$(selector, eye));
+      });
+      return out;
+    },
+    /**
+     * Ключ узла — путь по индексам ТОЛЬКО элементов (не текстовых узлов).
+     * Текстовые узлы (toast-ы, вспышки) не сдвигают ключи, поэтому
+     * зеркалирование остаётся стабильным при любых динамических вставках.
+     */
+    keyOf(node, root) {
+      const parts = [];
+      let n = node;
+      const stop = root || this.left;
+      while (n && n !== stop && n.nodeType === 1) {
+        const parent = n.parentElement;
+        if (!parent) break;
+        parts.unshift(Array.prototype.indexOf.call(parent.children, n));
+        n = parent;
+      }
+      return parts.join(".");
+    },
+    nodeByKey(key, eye) {
+      if (key == null || key === "") return null;
+      let n = eye || this.left;
+      const parts = String(key).split(".");
+      for (let i = 0; i < parts.length; i++) {
+        if (!n) return null;
+        n = n.children[Number(parts[i])];
+      }
+      return n && n.nodeType === 1 ? n : null;
+    },
+    /** Зеркалить класс по ключу узла */
+    mirrorClass(key, cls, on) {
+      if (!key) return;
+      const a = this.nodeByKey(key, this.left);
+      const b = this.nodeByKey(key, this.right);
+      if (a) a.classList.toggle(cls, !!on);
+      if (b) b.classList.toggle(cls, !!on);
+    }
+  };
+  HSO.eyes = Eyes;
+
+  /* ------------------------------------------------------------------------
+     4. УВЕДОМЛЕНИЯ
+     ------------------------------------------------------------------------ */
+  const Toast = {
+    show(text, kind, ms) {
+      const wrap = Eyes.both("[data-toasts]");
+      if (!wrap.length) return;
+      const icon = kind === "ok" ? SVG.ok : kind === "err" ? SVG.err :
+                   kind === "warn" ? SVG.warn : SVG.info;
+      wrap.forEach((w) => {
+        while (w.children.length >= 3) w.removeChild(w.firstChild);
+        const t = el("div", "toast " + (kind || ""));
+        t.innerHTML = '<span class="ti">' + icon + "</span><span>" + esc(text) + "</span>";
+        w.appendChild(t);
+        setTimeout(() => {
+          t.classList.add("out");
+          setTimeout(() => { if (t.parentNode) t.remove(); }, 320);
+        }, ms || 2200);
+      });
+    }
+  };
+
+  HSO.util = { $, $$, clamp, lerp, damp, now, deg, uid, el, esc, Store, safeJSON, SVG, raf, isNum };
+  HSO.toast = Toast;
+  HSO.const = { IS_TOUCH, IS_ANDROID, IS_FILE, IS_SECURE, STORE_KEYS, DEFAULT_LAYOUT };
+})();
+</script>

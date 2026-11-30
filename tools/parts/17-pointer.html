@@ -1,0 +1,393 @@
+<script>
+"use strict";
+/* ==========================================================================
+   УКАЗАТЕЛЬ / КУРСОР
+   Луч из руки проецируется в плоскость экрана; попадание в элементы —
+   через elementFromPoint + data-act. Клик — hover + sparkle + action.
+   Также работает тач/мышь как запасной ввод.
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp, lerp, $$ } = HSO.util;
+  const S = HSO.state;
+
+  /** Безопасный hit-test: не все WebView имеют elementFromPoint */
+  function hitTest(x, y) {
+    if (!document.elementFromPoint) return null;
+    try { return document.elementFromPoint(x, y); } catch (e) { return null; }
+  }
+
+  const Pointer = {
+    screen: { x: 0, y: 0 },      // сглаженная экранная точка (в левом глазу)
+    raw: { x: 0, y: 0 },
+    target: null,                // элемент под курсором
+    hoverWin: null,
+    hoverEl: null,
+    lastHoverKey: "",
+    active: false,
+    down: false,
+    downAt: 0,
+    lastClickAt: 0,
+    lastFireAt: 0,
+    interactionMode: "none",     // none | hand | touch | keyboard
+    dragCandidate: null,
+    dragStart: null,
+    clickGuard: 0,
+
+    init() {
+      this.ptrs = HSO.eyes.both("[data-ptr]");
+      this.ptrs.forEach((p) => {
+        if (p && !p.dataset.ready) {
+          p.dataset.ready = "1";
+        }
+      });
+      // Обработчики вешаем на ОБА глаза: каждый глаз — своя копия DOM,
+      // поэтому событие приходит ровно один раз и не дублирует действие.
+      this.eyes = [HSO.eyes.left, HSO.eyes.right].filter(Boolean);
+      this.eyes.forEach((eye) => {
+        eye.addEventListener("pointerdown", this.onPointerDown.bind(this), { passive: false });
+        eye.addEventListener("dblclick", this.onDoubleClick.bind(this), false);
+        eye.addEventListener("pointermove", this.onPointerMove.bind(this), { passive: true });
+        eye.addEventListener("pointerup", this.onPointerUp.bind(this), { passive: true });
+        eye.addEventListener("pointercancel", this.onPointerUp.bind(this), { passive: true });
+        eye.addEventListener("click", this.onClick.bind(this), false);
+        eye.addEventListener("input", this.onInput.bind(this), false);
+        eye.addEventListener("keydown", this.onKeyDown.bind(this), false);
+        eye.addEventListener("pointerdown", (e) => {
+          const t = e.target;
+          if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA") && S.started) {
+            this.beginFieldInput(t);
+          }
+        }, true);
+      });
+      window.addEventListener("keydown", this.onGlobalKey.bind(this), false);
+    },
+
+    /* ---------------- режим «рука» ---------------- */
+    setVisible(on) {
+      S.pointerActive = !!on;
+      if (!on) {
+        this.hide();
+      }
+    },
+
+    setActive(on) {
+      this.active = !!on;
+      if (!on) this.hide();
+    },
+
+    hide() {
+      this.ptrs = HSO.eyes.both("[data-ptr]");
+      this.ptrs.forEach((p) => p.classList.remove("on", "hot", "down"));
+      this.hoverWin = null;
+      this.hoverEl = null;
+      this.lastHoverKey = "";
+      this.target = null;
+    },
+
+    /** Новый кадр руки: обновляем цель и работаем с кликами */
+    feed(g) {
+      if (!g) return;
+      const tNow = performance.now();
+      // Не чаще 24 раз в секунду — снимает нагрузку с layout-запросов
+      if (tNow - (this._lastFeed || 0) < 41) {
+        if (g.clicked) this.fire(g);
+        return;
+      }
+      this._lastFeed = tNow;
+      this.interactionMode = "hand";
+      const cam = HSO.camera;
+      const eye = HSO.eyes.left;
+      if (!eye) return;
+      const r = eye.getBoundingClientRect();
+      const v = cam.video;
+      const vw = v && v.videoWidth ? v.videoWidth : 640;
+      const vh = v && v.videoHeight ? v.videoHeight : 360;
+      const scale = Math.max(r.width / vw, r.height / vh);
+      const dw = vw * scale, dh = vh * scale;
+      const dx = (r.width - dw) / 2, dy = (r.height - dh) / 2;
+      // Точка кончика указательного пальца, вписанная как cover.
+      // Если поток зеркальный (фронтальная камера) — отражаем по X.
+      const mirror = !!(HSO.camera && HSO.camera.mirror);
+      const tipX = mirror ? 1 - g.tip.x : g.tip.x;
+      const tx = dx + tipX * dw;
+      const ty = dy + g.tip.y * dh;
+
+      // Мягкое сглаживание — но с «магнитом» к интерактивным элементам
+      this.raw.x = tx; this.raw.y = ty;
+      const speed = Math.hypot(tx - this.screen.x, ty - this.screen.y);
+      const a = speed > 90 ? 0.62 : 0.34;
+      this.screen.x = lerp(this.screen.x, tx, a);
+      this.screen.y = lerp(this.screen.y, ty, a);
+      // Курсор должен быть доступен для лучей в Hands.paintLaser
+      // (левый глаз — эталон координат)
+      S.pointerX = this.screen.x;
+      S.pointerY = this.screen.y;
+
+      // Рендер курсора в обоих глазах
+      this.renderCursor(g);
+
+      // Определяем hover-цель
+      const el = hitTest(
+        clamp(r.left + this.screen.x, 0, window.innerWidth - 1),
+        clamp(r.top + this.screen.y, 0, window.innerHeight - 1)
+      );
+      this.updateHover(el, g);
+
+      // Клик от pinch
+      if (g.clicked && performance.now() - this.lastClickAt > 130) {
+        this.lastClickAt = performance.now();
+        this.fire(g);
+        HSO.ui && HSO.ui.flash(this.screen.x, this.screen.y, true);
+        this.pressDown();
+        setTimeout(() => this.pressUp(), 130);
+      }
+
+      // Удержание: если палец сведён >220 мс и луч в полосе захвата —
+      // это захват окна (Grab Bar) и перетаскивание за рукой.
+      const grabHovered = (this.hoverEl && this.hoverEl.closest &&
+                           this.hoverEl.closest('[data-act="win:grab"]')) ||
+                          (HSO.handsLib && HSO.handsLib.beamHitsGrabBar && HSO.handsLib.beamHitsGrabBar());
+      if (g.pinching) {
+        if (!this.down) this.pressDown();
+        if (HSO.dragWin && !HSO.dragWin.active && grabHovered && g.held > 220) {
+          HSO.dragWin.beginFromHand(g);
+        }
+      } else {
+        if (this.down) this.pressUp();
+        HSO.dragWin && HSO.dragWin.endFromHand && HSO.dragWin.endFromHand();
+      }
+    },
+
+    renderCursor(g) {
+      this.ptrs = HSO.eyes.both("[data-ptr]");
+      const cur = { x: this.screen.x, y: this.screen.y };
+      const hot = !!this.hoverEl;
+      const down = !!g && g.pinching;
+      this.ptrs.forEach((p, i) => {
+        if (!p) return;
+        // правый глаз — та же координата (зеркально идентично)
+        p.style.transform = "translate3d(" + cur.x.toFixed(1) + "px," + cur.y.toFixed(1) + "px,0)";
+        p.classList.add("on");
+        p.classList.toggle("hot", hot && !down);
+        p.classList.toggle("down", down);
+      });
+      if (down) this.ptrs.forEach((p) => p.classList.add("down"));
+      else this.ptrs.forEach((p) => p.classList.remove("down"));
+    },
+
+    updateHover(el, g) {
+      // Курсор не должен «цепляться» за собственный ретикл
+      let target = el;
+      while (target && (target.classList.contains("ptr") || target.classList.contains("laser-canvas") ||
+             target.classList.contains("eye-fx") || target.classList.contains("eye-grain") ||
+             target.classList.contains("hud") || target.classList.contains("scene-depth") ||
+             target.classList.contains("fx-layer"))) {
+        target = target.parentElement;
+      }
+      const actionable = target && target.closest ? target.closest("[data-act],button,a,input,textarea,.lib-card,.note,.dock-app") : null;
+      const key = actionable ? (actionable.dataset.act || actionable.tagName) + "|" + (actionable.dataset.app || actionable.dataset.id || "") : "";
+      if (key !== this.lastHoverKey) {
+        this.lastHoverKey = key;
+        // Снимаем «hot» с предыдущих (в обоих глазах)
+        HSO.eyes.both(".hot").forEach((n) => n.classList.remove("hot"));
+        if (actionable) {
+          const ownEye = this.eyeOf(actionable);
+          const key = HSO.eyes.keyOf(actionable, ownEye);
+          if (key) HSO.eyes.mirrorClass(key, "hot", true);
+          else actionable.classList.add("hot");
+        }
+      }
+      this.hoverEl = actionable;
+      const winNode = actionable && actionable.closest ? actionable.closest(".win") : null;
+      this.hoverWin = winNode ? winNode.dataset.winId : null;
+      // Подпись у курсора
+      const label = actionable ? this.labelFor(actionable) : "";
+      this.ptrs.forEach((p) => {
+        const l = p.querySelector(".lbl");
+        if (l) l.textContent = label;
+      });
+    },
+
+    labelFor(node) {
+      if (!node) return "";
+      if (node.dataset && node.dataset.app) return node.dataset.app;
+      if (node.dataset && node.dataset.act) {
+        const m = node.dataset.act.split(":")[1] || "";
+        const map = {
+          press: "нажать", add: "добавить", clear: "очистить", done: "готово", del: "удалить",
+          close: "закрыть", min: "свернуть", expand: "развернуть", grab: "перенос",
+          go: "перейти", back: "назад", fwd: "вперёд", reload: "обновить", quick: "открыть",
+          open: "открыть", tab: "вкладка", pick: "файлы", mode: "режим"
+        };
+        return map[m] || m;
+      }
+      if (node.tagName === "INPUT") return "ввод";
+      return "";
+    },
+
+    fire(g) {
+      this.ptrs.forEach((p) => {
+        p.classList.add("fire");
+        setTimeout(() => p.classList.remove("fire"), 460);
+      });
+      // Найти действие под курсором и выполнить.
+      // Для руки всегда используется левый глаз (эталон координат),
+      // для касания — тот глаз, куда коснулись.
+      const eye = (this.interactionMode === "touch" && this.activeEye) ? this.activeEye : HSO.eyes.left;
+      if (!eye) return;
+      const r = eye.getBoundingClientRect();
+      const el = hitTest(
+        clamp(r.left + this.screen.x, 0, window.innerWidth - 1),
+        clamp(r.top + this.screen.y, 0, window.innerHeight - 1)
+      );
+      if (!el) return;
+      const actionEl = el.closest ? el.closest("[data-act]") : null;
+      if (actionEl) {
+        HSO.actions && HSO.actions.run(actionEl);
+        return;
+      }
+      // Иначе ведём себя как обычный клик
+      if (el.click) {
+        try { el.click(); } catch (e) {}
+      }
+    },
+
+    pressDown() {
+      this.down = true;
+      this.downAt = performance.now();
+      const el = this.hoverEl;
+      if (el) {
+        el.classList.add("active-press");
+      }
+    },
+    pressUp() {
+      this.down = false;
+      HSO.eyes.both(".active-press").forEach((n) => n.classList.remove("active-press"));
+      if (HSO.dragWin && HSO.dragWin.active) HSO.dragWin.end("hand");
+    },
+
+    /* ---------------- тач / мышь ---------------- */
+    /** Глаз, в котором произошло событие */
+    eyeOf(node) {
+      if (!node) return HSO.eyes.left;
+      const eye = node.closest ? node.closest(".eye") : null;
+      return eye || HSO.eyes.left;
+    },
+
+    onPointerDown(e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      this.interactionMode = "touch";
+      const eye = this.eyeOf(e.target) || HSO.eyes.left;
+      this.activeEye = eye;
+      const r = eye.getBoundingClientRect();
+      this.screen.x = e.clientX - r.left;
+      this.screen.y = e.clientY - r.top;
+      this.lastTouch = { x: e.clientX, y: e.clientY, t: performance.now() };
+      // Захват окна за Grab Bar — начинается сразу на pointerdown
+      const grab = e.target && e.target.closest ? e.target.closest('[data-act="win:grab"]') : null;
+      if (grab) {
+        const winNode = grab.closest(".win");
+        const win = winNode ? HSO.wm.get(winNode.dataset.winId) : null;
+        if (win) {
+          e.preventDefault();
+          HSO.wm.focus(win.id, true);
+          HSO.dragWin.beginTouch(e, win);
+        }
+      }
+    },
+
+    onPointerMove(e) {
+      if (e.pointerType === "mouse") {
+        this.interactionMode = "touch";
+        const eye = this.eyeOf(e.target) || HSO.eyes.left;
+        this.activeEye = eye;
+        const r = eye.getBoundingClientRect();
+        this.screen.x = e.clientX - r.left;
+        this.screen.y = e.clientY - r.top;
+        const el = hitTest(e.clientX, e.clientY);
+        this.updateHover(el, null);
+      }
+    },
+
+    onPointerUp(e) {
+      if (HSO.dragWin && HSO.dragWin.active) {
+        HSO.dragWin.end("touch");
+      }
+    },
+
+    onClick(e) {
+      const t = e.target;
+      this.activeEye = this.eyeOf(t) || HSO.eyes.left;
+      if (t && t.closest && t.closest('[data-act="win:grab"]')) return;
+      const actionEl = t && t.closest ? t.closest("[data-act]") : null;
+      if (actionEl) {
+        // Небольшая искра у места клика
+        if (e.clientX != null) {
+          const eye = this.activeEye || HSO.eyes.left;
+          const r = eye.getBoundingClientRect();
+          HSO.ui && HSO.ui.flash(e.clientX - r.left, e.clientY - r.top, false, eye);
+        }
+        HSO.actions.run(actionEl, e);
+        return;
+      }
+    },
+
+    onInput(e) {
+      const t = e.target;
+      if (t && t.hasAttribute && t.hasAttribute("data-live-input")) {
+        HSO.actions.runLiveInput(t);
+      }
+    },
+
+    onKeyDown(e) {
+      // Enter в полях обрабатывается приложениями; здесь — глобальные шорткаты
+      if (e.key === "Escape") {
+        if (HSO.ui && HSO.ui.modalOpen()) { HSO.ui.closeModal(); e.preventDefault(); }
+        else if (S.vkbOpen) { HSO.vkb && HSO.vkb.close(); e.preventDefault(); }
+      }
+    },
+
+    /**
+     * Открыть виртуальную клавиатуру вместо системной.
+     * readOnly блокирует появление нативного IME (он «съедает» половину
+     * экрана и ломает стерео), запись идёт через VKB в оба глаза.
+     */
+    beginFieldInput(field) {
+      if (!field) return;
+      if (!HSO.const.IS_TOUCH) return;      // на десктопе — обычный ввод
+      if (field.readOnly && field.hasAttribute("data-vkb-lock")) return;
+      if (HSO.vkb) HSO.vkb.attachTo(field);
+    },
+
+    /** Двойное касание по доку/сцене — центрирование взгляда */
+    onDoubleClick(e) {
+      if (!S.started) return;
+      const nearDock = e.clientY > window.innerHeight * 0.82;
+      if (nearDock || !HSO.pointer.hoverEl) {
+        HSO.sensors.reset();
+      }
+    },
+
+    onGlobalKey(e) {
+      if (!S.started) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (e.key === "1") HSO.wm.toggle("library");
+      else if (e.key === "2") HSO.wm.toggle("browser");
+      else if (e.key === "3") HSO.wm.toggle("calc");
+      else if (e.key === "4") HSO.wm.toggle("notes");
+      else if (e.key === "5") HSO.wm.toggle("gallery");
+      else if (e.key.toLowerCase() === "v") HSO.scene && HSO.scene.toggleMode();
+      else if (e.key.toLowerCase() === "c") HSO.ui && HSO.ui.toggleCalib();
+      else if (e.key === "0") HSO.sensors && HSO.sensors.reset();
+      else if (e.key === "Escape") {
+        const live = HSO.wm.order.filter((id) => HSO.wm.wins.has(id));
+        if (live.length) HSO.wm.close(live[live.length - 1]);
+      }
+    }
+  };
+
+  HSO.pointer = Pointer;
+})();
+</script>

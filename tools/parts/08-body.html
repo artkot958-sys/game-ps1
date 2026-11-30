@@ -1,0 +1,256 @@
+
+<!-- ==========================================================================
+     СТАРТОВЫЙ ЭКРАН
+     ========================================================================== -->
+<div id="startScreen">
+  <div class="start-card">
+    <div class="start-logo" aria-hidden="true">
+      <svg viewBox="0 0 64 64" fill="none">
+        <defs>
+          <linearGradient id="lg1" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#8ee3ff"/><stop offset=".45" stop-color="#00c2ff"/><stop offset="1" stop-color="#0081fb"/>
+          </linearGradient>
+        </defs>
+        <path d="M8 34c0-11 9-18 24-18s24 7 24 18-9 18-24 18S8 45 8 34z" stroke="url(#lg1)" stroke-width="3.4"/>
+        <path d="M20 34c0-4 5-6 12-6s12 2 12 6-5 6-12 6-12-2-12-6z" fill="rgba(0,194,255,.18)" stroke="url(#lg1)" stroke-width="1.6"/>
+        <circle cx="23" cy="34" r="3.2" fill="#8ee3ff"/>
+        <circle cx="41" cy="34" r="3.2" fill="#0081fb"/>
+      </svg>
+    </div>
+    <div class="start-badge">
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg>
+      Cardboard · Stereo SBS · Android
+    </div>
+    <div class="start-kicker">Spatial Operating System</div>
+    <h1 class="start-h1">Horizon Spatial OS</h1>
+    <p class="start-sub">
+      Пространственная ОС в стиле Meta Horizon OS: стерео-режим для очков,
+      passthrough-камера, трекинг рук и жест «пистолет» вместо контроллера.
+    </p>
+
+    <div class="start-actions">
+      <button class="btn-launch" id="btnLaunch" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 3.5 19 12 5 20.5z" fill="currentColor" stroke="none"/>
+        </svg>
+        Запустить Meta Horizon OS
+      </button>
+      <a class="btn-download" id="apkLink" href="download/horizon-spatial-os.apk" download="HorizonSpatialOS.apk">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 19h16"/>
+        </svg>
+        Скачать APK в 1 клик
+        <small>· Android 8+ · ландшафт</small>
+      </a>
+    </div>
+
+    <div class="start-checks">
+      <div class="chk" id="chkHttps"><span class="cd"></span>HTTPS<span class="cv" id="cvHttps">—</span></div>
+      <div class="chk" id="chkCam"><span class="cd"></span>Камера<span class="cv" id="cvCam">—</span></div>
+      <div class="chk" id="chkOri"><span class="cd"></span>Гироскоп<span class="cv" id="cvOri">—</span></div>
+      <div class="chk" id="chkHands"><span class="cd"></span>Трекинг рук<span class="cv" id="cvHands">—</span></div>
+    </div>
+
+    <div class="start-tips">
+      <h5>Как управлять</h5>
+      <ul>
+        <li><b>Жест «пистолет»:</b> указательный палец вперёд, большой — в сторону.</li>
+        <li><b>Клик:</b> быстро сведите большой палец к указательному (pinch).</li>
+        <li><b>Перетаскивание окна:</b> сведите пальцы на белой полосе Grab Bar и ведите рукой.</li>
+        <li><b>Тач:</b> обычное касание экрана тоже работает как резервное управление.</li>
+      </ul>
+    </div>
+
+    <div class="start-foot">
+      Наденьте телефон в очко Cardboard и держите его <b>горизонтально</b>.<br>
+      Камера и датчики используются только на устройстве и никуда не передаются.<br>
+      <span class="warn">Нужен HTTPS или localhost</span> — иначе браузер не даст доступ к камере и гироскопу.
+    </div>
+  </div>
+</div>
+
+<!-- Предупреждение о портретной ориентации -->
+<div class="rot-warn" id="rotWarn">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="7" y="2" width="10" height="20" rx="2.5"/>
+    <path d="M11 18.5h2"/>
+  </svg>
+  <h4>Поверните телефон горизонтально</h4>
+  <p>Horizon Spatial OS рассчитан на ландшафтный режим — так работают линзы Cardboard и стерео-развёртка.</p>
+</div>
+
+<!-- ==========================================================================
+     СТЕРЕО-КОНТЕЙНЕР (Side-by-Side)
+     Всё содержимое глаза создаётся один раз как «эталон» и клонируется
+     во второй глаз — гарантированная синхронизация.
+     ========================================================================== -->
+<div id="stereoRoot" aria-hidden="true">
+
+  <!-- ЛЕВЫЙ ГЛАЗ -->
+  <section class="eye left" id="eyeL" data-eye="left">
+    <div class="scene">
+      <div class="passthrough" data-passthrough>
+        <canvas class="ptc" data-ptc width="640" height="360"></canvas>
+        <div class="passthrough-tint"></div>
+        <div class="passthrough-noCam">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#7fd4ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7.5h3.2L8 5.5h8l1.8 2H21v11H3z"/><circle cx="12" cy="13" r="3.4"/><path d="m4 4 16 16"/>
+          </svg>
+          <div style="font-size:12px;font-weight:600;color:#cfe6ff">Passthrough недоступен</div>
+          <div style="font-size:10.5px;color:rgba(190,215,240,.6);max-width:230px;line-height:1.45">
+            Разрешите доступ к камере в настройках сайта или включите VR-режим в доке
+          </div>
+          <button class="nbtn primary" type="button" data-act="cam:retry" style="height:34px;margin-top:2px">Повторить доступ</button>
+        </div>
+      </div>
+      <div class="virtual-env" data-venv>
+        <div class="sky-dome" data-dome></div>
+        <div class="stars" data-stars></div>
+        <div class="nebula n1"></div>
+        <div class="nebula n2"></div>
+        <div class="nebula n3"></div>
+        <div class="horizon-glow"></div>
+        <div class="horizon-strip"></div>
+        <div class="mountains" data-mtn></div>
+        <div class="mountains m2" data-mtn2></div>
+        <div class="floor-grid"><div class="plane"></div><div class="floor-base"></div></div>
+        <div class="embers" data-embers></div>
+      </div>
+      <div class="scene-depth"></div>
+    </div>
+
+    <div class="space3d"><div class="world" data-world></div></div>
+
+    <div class="fx-layer">
+      <canvas class="laser-canvas" data-laser></canvas>
+    </div>
+    <div class="ptr" data-ptr>
+      <div class="ring2"></div>
+      <div class="ring"></div>
+      <div class="core"></div>
+      <div class="pulse"></div>
+      <div class="lbl"></div>
+    </div>
+
+    <div class="hud">
+      <div class="hud-chip left" data-chip-track>
+        <span class="dot"></span><span class="txt">Hands: init</span>
+        <span class="sep"></span><span class="gesture" data-gesture>—</span>
+      </div>
+      <div class="hud-chip right fps" data-chip-perf>
+        <span class="txt" data-fps>-- fps</span>
+        <span class="sep"></span><span class="txt" data-trk>0</span>
+      </div>
+    </div>
+
+    <div class="toasts" data-toasts></div>
+
+    <div class="dock" data-dock>
+      <div class="dock-inner">
+        <div class="dock-status">
+          <div class="ds-time" data-clock>--:--</div>
+          <div class="ds-meta">
+            <span class="m ds-batt" data-batt>
+              <svg viewBox="0 0 26 14" fill="none" aria-hidden="true">
+                <rect class="body" x="1" y="1.5" width="20" height="11" rx="3" stroke="currentColor" stroke-width="1.5" fill="rgba(255,255,255,.10)"/>
+                <rect class="fill" x="3" y="3.5" width="12" height="7" rx="1.6" fill="#42e58b" stroke="none"/>
+                <rect x="23" y="5" width="2" height="4" rx="1" fill="currentColor" opacity=".7"/>
+              </svg>
+              <span data-batt-txt>--%</span>
+            </span>
+            <span class="m ds-wifi" data-wifi>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M3.5 9.5a13 13 0 0 1 17 0"/><path d="M6.5 13a9 9 0 0 1 11 0"/><path d="M9.4 16.4a5 5 0 0 1 5.2 0"/>
+                <circle cx="12" cy="19.4" r="1.2" fill="currentColor" stroke="none"/>
+              </svg>
+              <span data-wifi-txt>Wi-Fi</span>
+            </span>
+          </div>
+        </div>
+        <div class="dock-sep"></div>
+        <div class="dock-apps">
+          <button class="dock-app" data-app="library" data-act="dock:toggle" type="button" aria-label="Библиотека приложений">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/>
+              <rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>
+            </svg>
+            <span class="app-badge" data-badge="library">0</span>
+          </button>
+          <button class="dock-app" data-app="browser" data-act="dock:toggle" type="button" aria-label="Браузер">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 4 5.3 4 8.5s-1.4 6.1-4 8.5c-2.6-2.4-4-5.3-4-8.5s1.4-6.1 4-8.5z"/>
+            </svg>
+            <span class="app-badge" data-badge="browser">0</span>
+          </button>
+          <button class="dock-app" data-app="calc" data-act="dock:toggle" type="button" aria-label="Калькулятор">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4.5" y="2.5" width="15" height="19" rx="3"/><rect x="7.5" y="5.5" width="9" height="4" rx="1.2"/>
+              <path d="M8 13.5h.01M12 13.5h.01M16 13.5h.01M8 17.5h.01M12 17.5h.01M16 17.5h.01"/>
+            </svg>
+            <span class="app-badge" data-badge="calc">0</span>
+          </button>
+          <button class="dock-app" data-app="notes" data-act="dock:toggle" type="button" aria-label="Заметки">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 3.5h9l4.5 4.5v12.5H6z"/><path d="M14.5 3.5V8H19"/><path d="M8.8 12h7M8.8 15.4h7M8.8 18.4h4"/>
+            </svg>
+            <span class="app-badge" data-badge="notes">0</span>
+          </button>
+          <button class="dock-app" data-app="gallery" data-act="dock:toggle" type="button" aria-label="Галерея и медиа">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="8.6" cy="9.6" r="1.6"/>
+              <path d="m4 17 5.2-4.6 3.6 3.2 3-2.6L20 17"/>
+            </svg>
+            <span class="app-badge" data-badge="gallery">0</span>
+          </button>
+        </div>
+        <div class="dock-sep"></div>
+        <button class="dock-mode" data-mode data-act="mode:toggle" type="button" aria-label="Переключить Passthrough / VR">
+          <div class="sw"></div>
+          <div class="lbl"><span>PASS</span><span>VR</span></div>
+        </button>
+        <button class="dock-app dock-help" data-act="ui:help" type="button" aria-label="Помощь и настройки" style="margin-left:2px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="8.6"/><path d="M12 16.4v.1"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.5-1.2 1-1.2 1.9"/>
+          </svg>
+        </button>
+      </div>
+      <div class="dock-handle"></div>
+    </div>
+
+    <button class="layout-pill" data-act="win:reset" data-pill type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 9V4h5"/><path d="M20 15v5h-5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/>
+      </svg>
+      Сбросить раскладку
+    </button>
+
+    <div class="vkb" data-vkb>
+      <div class="vkb-head">
+        <span class="t" data-vkb-title>Ввод текста</span>
+        <button class="x" data-vkb-close type="button" aria-label="Закрыть клавиатуру">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="vkb-rows" data-vkb-rows></div>
+    </div>
+
+    <div class="eye-grain"></div>
+    <div class="eye-fx"></div>
+
+    <!-- Калибровочные метки: общие перекрестия для совмещения линз -->
+    <div class="eye-calib" data-calib aria-hidden="true">
+      <i class="visually-hidden">—</i>
+    </div>
+  </section>
+
+  <!-- ПРАВЫЙ ГЛАЗ (наполняется клоном левого) -->
+  <section class="eye right" id="eyeR" data-eye="right"></section>
+</div>
+
+<div class="sbs-line"></div>
+
+<!-- Скрытая камера-источник (единый поток для обоих глаз) -->
+<video id="srcVideo" class="visually-hidden" playsinline muted autoplay disablepictureinpicture></video>
+<canvas id="srcHandCanvas" class="visually-hidden" width="320" height="240"></canvas>
+<input type="file" id="galleryInput" class="visually-hidden" accept="image/*,video/*" multiple>
+

@@ -144,6 +144,7 @@ img,svg,video,canvas{display:block}
   mix-blend-mode:overlay;
 }
 
+
 /* ==========================================================================
    3. СЦЕНА: PASSTHROUGH + ВИРТУАЛЬНОЕ ОКРУЖЕНИЕ (Horizon Home)
    ========================================================================== */
@@ -304,6 +305,7 @@ img,svg,video,canvas{display:block}
   background:radial-gradient(110% 80% at 50% 46%,rgba(0,0,0,0) 34%,rgba(0,0,0,var(--scene-dim)) 100%);
   transition:opacity .6s var(--ease);
 }
+
 
 /* ==========================================================================
    4. ПРОСТРАНСТВЕННЫЙ СЛОЙ ОКОН (3D)
@@ -506,6 +508,7 @@ img,svg,video,canvas{display:block}
 .ckey.op.hot{background:linear-gradient(170deg,#2ba7ff,#0068e0)}
 .ckey small{display:block;font-size:9px;font-weight:600;opacity:.6;letter-spacing:.5px}
 
+
 /* ==========================================================================
    6. ЗАМЕТКИ
    ========================================================================== */
@@ -693,6 +696,7 @@ img,svg,video,canvas{display:block}
   background:linear-gradient(165deg,rgba(0,129,251,.30),rgba(0,129,251,.10));
   box-shadow:0 12px 28px rgba(0,0,0,.4),0 0 0 1px rgba(130,205,255,.6),0 0 28px rgba(0,150,255,.4);
 }
+
 
 /* ==========================================================================
    9. HUD (статус трекинга) И ЛАЗЕРНЫЙ УКАЗАТЕЛЬ
@@ -985,6 +989,7 @@ img,svg,video,canvas{display:block}
   box-shadow:inset 0 0 0 1.2px rgba(120,205,255,.38);
 }
 
+
 /* ==========================================================================
    12. SPLITTER (SBS) И РАЗДЕЛИТЕЛЬ
    ========================================================================== */
@@ -995,6 +1000,13 @@ img,svg,video,canvas{display:block}
   pointer-events:none;opacity:0;transition:opacity .4s;
 }
 #stereoRoot.on ~ .sbs-line{opacity:.9}
+.sbs-overlay{position:absolute;inset:0;z-index:70;pointer-events:none;display:none}
+.ipd-marks{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:120px;height:120px;pointer-events:none;opacity:0;transition:opacity .3s;
+}
+.ipd-marks.on{opacity:.8}
+
 /* Плавающая кнопка «сброс раскладки» (появляется, когда окно сдвинуто) */
 .layout-pill{
   position:absolute;left:50%;bottom:74px;z-index:33;
@@ -1305,6 +1317,7 @@ html.calib-off .eye-calib{display:none}
 .sheet-actions{display:flex;gap:8px;margin-top:16px}
 .sheet-actions .nbtn{flex:1 1 auto;justify-content:center;height:44px;font-size:13px;border-radius:14px}
 
+
 /* ==========================================================================
    16. АДАПТИВ И СЛУЖЕБНЫЕ КЛАССЫ
    ========================================================================== */
@@ -1345,8 +1358,36 @@ html.calib-off .eye-calib{display:none}
 
 .body-lock{overflow:hidden!important;position:fixed!important;width:100%!important;height:100%!important}
 
-/* Закрытие окна — плавное затухание вместо резкого удаления */
+/* Дебаг-сетка калибровки */
+.calib-grid{
+  position:absolute;inset:0;z-index:45;pointer-events:none;display:none;
+  background-image:
+    linear-gradient(rgba(0,255,200,.14) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,255,200,.14) 1px,transparent 1px);
+  background-size:40px 40px;
+}
+.calib-grid.on{display:block}
+.calib-cross{
+  position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;
+  border:1px solid rgba(0,255,200,.5);border-radius:50%;
+}
+.calib-cross::before,.calib-cross::after{
+  content:"";position:absolute;background:rgba(0,255,200,.5);
+}
+.calib-cross::before{left:50%;top:-8px;bottom:-8px;width:1px}
+.calib-cross::after{top:50%;left:-8px;right:-8px;height:1px}
+
+/* Анимация появления окон */
+@keyframes winPop{
+  0%{opacity:0;transform:translateZ(-260px) scale(.82)}
+  60%{opacity:1}
+  100%{opacity:1;transform:translateZ(0) scale(1)}
+}
+.win.pop{animation:winPop .5s var(--ease-out) both}
 .win.closing{opacity:0!important;transition:opacity .3s var(--ease),transform .3s var(--ease)}
+@keyframes winClose{
+  to{opacity:0;transform:translateZ(-180px) scale(.88)}
+}
 
 /* Салют-вспышка при клике */
 .flash{
@@ -1359,6 +1400,9 @@ html.calib-off .eye-calib{display:none}
   from{opacity:1;transform:scale(.4)}
   to{opacity:0;transform:scale(6)}
 }
+
+/* Индикатор FPS-графика */
+.perf{display:none}
 
 /* ==========================================================================
    16.1 АДАПТАЦИЯ ПОД APK-ВЕБВЬЮ И СЛАБЫЕ GPU
@@ -1392,6 +1436,7 @@ html.desktop .dock{max-width:560px}
 </style>
 </head>
 <body>
+
 
 <!-- ==========================================================================
      СТАРТОВЫЙ ЭКРАН
@@ -1452,7 +1497,6 @@ html.desktop .dock{max-width:560px}
         <li><b>Клик:</b> быстро сведите большой палец к указательному (pinch).</li>
         <li><b>Перетаскивание окна:</b> сведите пальцы на белой полосе Grab Bar и ведите рукой.</li>
         <li><b>Тач:</b> обычное касание экрана тоже работает как резервное управление.</li>
-        <li><b>Центр взгляда:</b> двойное касание по сцене; метки совмещения линз — «C».</li>
       </ul>
     </div>
 
@@ -1649,6 +1693,7 @@ html.desktop .dock{max-width:560px}
 <canvas id="srcHandCanvas" class="visually-hidden" width="320" height="240"></canvas>
 <input type="file" id="galleryInput" class="visually-hidden" accept="image/*,video/*" multiple>
 
+
 <!-- ==========================================================================
      МОДАЛЬНОЕ ОКНО: ИНСТРУКЦИЯ / КАЛИБРОВКА
      ========================================================================== -->
@@ -1714,7 +1759,7 @@ html.desktop .dock{max-width:560px}
       </div>
       <div class="sr-txt">
         <b>Повороты головы</b>
-        <span>Гироскоп удерживает панель окон в пространстве комнаты. Чтобы отцентровать взгляд — двойное касание по сцене (на ПК — клавиша «0»). Метки совмещения линз — кнопка ниже или клавиша «C».</span>
+        <span>Гироскоп удерживает панель окон в пространстве комнаты. Кнопка «Центр» удерживает взгляд нажатием в любом месте дока — двумя пальцами.</span>
       </div>
     </div>
 
@@ -1742,6 +1787,7 @@ html.desktop .dock{max-width:560px}
      АВТОРСКИЙ КОПИРАЙТ / ЗАГЛУШКА ЗАГРУЗКИ
      ========================================================================== -->
 <div id="bootToast"></div>
+
 
 <script>
 "use strict";
@@ -1878,8 +1924,7 @@ html.desktop .dock{max-width:560px}
     drag: null,
     modalOpen: false,
     sensor: { yaw: 0, pitch: 0, roll: 0, yawS: 0, pitchS: 0, rollS: 0,
-              yawOff: 0, pitchOff: 0, has: false, raw: null, alpha: null,
-              source: "none", absolute: false },
+              yawOff: 0, pitchOff: 0, has: false, raw: null, alpha: null, source: "none" },
     camera: { ready: false, error: null, facing: "environment" },
     handedness: "Right",
     lastGunFire: 0,
@@ -3030,25 +3075,7 @@ html.desktop .dock{max-width:560px}
       this.started = true;
       // В APK-вебвью оси экрана уже приведены к ландшафту системой
       try { this.mirrored = /HorizonSpatialOS/i.test(navigator.userAgent) ? false : false; } catch (e) {}
-
-      // Android/Chrome: сначала абсолютный датчик (компас + гироскоп),
-      // он не «уплывает». Относительный — запасной вариант.
-      const handler = this.onOrientation.bind(this);
-      let gotAbsolute = false;
-      if ("ondeviceorientationabsolute" in window || "DeviceOrientationEvent" in window) {
-        try {
-          window.addEventListener("deviceorientationabsolute", (e) => {
-            gotAbsolute = true;
-            S.sensor.absolute = true;
-            handler(e);
-          }, true);
-        } catch (e) {}
-      }
-      window.addEventListener("deviceorientation", (e) => {
-        // Если абсолютный поток уже идёт — относительный игнорируем
-        if (gotAbsolute && e.absolute !== true) return;
-        handler(e);
-      }, true);
+      window.addEventListener("deviceorientation", this.onOrientation.bind(this), true);
       // Резерв: AbsoluteOrientationSensor (Chromium)
       this.tryAbsolute();
       // Проверка «живости» датчика
@@ -3384,11 +3411,6 @@ html.desktop .dock{max-width:560px}
     /** Отрисовка кадра камеры в оба «глаза» (object-fit: cover) */
     draw() {
       if (!this.running || !this.video) return;
-      // 30 к/с достаточно: камера и так отдаёт 30 fps, а лишние drawImage
-      // на двух канвасах заметно греют телефон
-      const tNow = performance.now();
-      if (tNow - (this._lastDraw || 0) < 30) return;
-      this._lastDraw = tNow;
       const v = this.video;
       if (!v.videoWidth || v.readyState < 2) return;
       const cw = this.W, ch = this.H;
@@ -3626,6 +3648,40 @@ html.desktop .dock{max-width:560px}
     },
 
     /* ---------- результат кадра ---------- */
+    /**
+     * Проверка: попадает ли луч (экранная точка указателя) в полосу захвата окна.
+     * Работает даже там, где нет elementFromPoint (APK-вебвью).
+     */
+    beamHitsGrabBar() {
+      const winId = HSO.pointer && HSO.pointer.hoverWin;
+      let wins = [];
+      if (winId) { const w = HSO.wm.get(winId); if (w) wins = [w]; }
+      if (!wins.length) {
+        const last = HSO.wm.order[HSO.wm.order.length - 1];
+        const w = last ? HSO.wm.get(last) : null;
+        if (w) wins = [w];
+      }
+      const eye = HSO.eyes.left;
+      if (!eye) return false;
+      const r = eye.getBoundingClientRect();
+      const px = r.left + (HSO.pointer.screen.x || 0);
+      const py = r.top + (HSO.pointer.screen.y || 0);
+      for (let i = 0; i < wins.length; i++) {
+        const node = wins[i].leftNode;
+        if (!node) continue;
+        const bars = node.querySelectorAll(".win-grab-bottom, .win-grab-top");
+        for (let j = 0; j < bars.length; j++) {
+          const b = bars[j].getBoundingClientRect();
+          if (b.width < 4 || b.height < 2) continue;
+          if (px >= b.left - 14 && px <= b.right + 14 && py >= b.top - 16 && py <= b.bottom + 16) {
+            HSO.__grabWin = wins[i];
+            return true;
+          }
+        }
+      }
+      return false;
+    },
+
     onResults(res) {
       this.lastTrackTime = performance.now();
       this.frameCount++;
@@ -3641,6 +3697,8 @@ html.desktop .dock{max-width:560px}
 
       if (!lms) {
         const wasVisible = S.handVisible;
+        this._lostFrames = (this._lostFrames || 0) + 1;
+        const msSinceSeen = performance.now() - (this._lastVisibleAt || 0);
         S.handVisible = false;
         S.gesture = "none";
         this.lastLandmarks = null;
@@ -3650,8 +3708,16 @@ html.desktop .dock{max-width:560px}
           HSO.gestures.lastG = null;
         }
         if (wasVisible) {
-          HSO.dragWin && HSO.dragWin.active && HSO.dragWin.mode === "hand" && HSO.dragWin.end("hand");
-          HSO.eyes.both("[data-ptr]").forEach((p) => p.classList.remove("on", "hot", "down"));
+          // 1–2 «моргнувших» кадра не должны бросать окно: даём трекингу
+          // ~500 мс, чтобы снова поймать руку.
+          const lostTooLong = this._lostFrames > 12 || msSinceSeen > 520;
+          if (lostTooLong) {
+            HSO.dragWin && HSO.dragWin.active && HSO.dragWin.mode === "hand" && HSO.dragWin.end("hand");
+            HSO.eyes.both("[data-ptr]").forEach((p) => p.classList.remove("on", "hot", "down"));
+          } else {
+            this.drawLaser(null);
+            return;
+          }
         }
         this.drawLaser(null);
         this.updateHud();
@@ -3660,6 +3726,8 @@ html.desktop .dock{max-width:560px}
 
       const firstFrame = !S.handVisible;
       S.handVisible = true;
+      this._lostFrames = 0;
+      this._lastVisibleAt = performance.now();
       S.handedness = handed || "Right";
       const g = HSO.gestures.analyze(this.mapLandmarks(lms), S.handedness);
       S.gesture = g.name;
@@ -4203,12 +4271,15 @@ html.desktop .dock{max-width:560px}
         setTimeout(() => this.pressUp(), 130);
       }
 
-      // Удержание (drag) — старт после 240 мс удержания на grab-баре
+      // Удержание: если палец сведён >220 мс и луч в полосе захвата —
+      // это захват окна (Grab Bar) и перетаскивание за рукой.
+      const grabHovered = (this.hoverEl && this.hoverEl.closest &&
+                           this.hoverEl.closest('[data-act="win:grab"]')) ||
+                          (HSO.handsLib && HSO.handsLib.beamHitsGrabBar && HSO.handsLib.beamHitsGrabBar());
       if (g.pinching) {
         if (!this.down) this.pressDown();
-        if (g.held > 200 && this.hoverEl &&
-            this.hoverEl.closest && this.hoverEl.closest('[data-act="win:grab"]')) {
-          HSO.dragWin && HSO.dragWin.beginFromHand(g);
+        if (HSO.dragWin && !HSO.dragWin.active && grabHovered && g.held > 220) {
+          HSO.dragWin.beginFromHand(g);
         }
       } else {
         if (this.down) this.pressUp();
@@ -4524,7 +4595,7 @@ html.desktop .dock{max-width:560px}
     },
 
     /**
-     * Повернуть окно в пространстве (кнопки ↺ / ↻ в заголовке).
+     * Повернуть окно в пространстве (двумя действиями: «повернуть влево/вправо»).
      * Угол хранится в win.userRy и переживает перестройку раскладки.
      */
     rotateWin(win, deltaDeg) {
@@ -4532,7 +4603,7 @@ html.desktop .dock{max-width:560px}
       win.userRy = clamp((win.userRy || 0) + deltaDeg, -45, 45);
       win.try_ = win.userRy;
       win.free = true;
-      this.refreshPill();
+      HSO.dragWin.refreshPill();
       HSO.toast.show("Поворот окна: " + Math.round(win.userRy) + "°", "info", 1200);
     },
 
@@ -4564,8 +4635,15 @@ html.desktop .dock{max-width:560px}
     /* ---------- старт перетаскивания рукой ---------- */
     beginFromHand(g) {
       if (this.active || !g) return;
-      const winId = HSO.pointer.hoverWin;
-      const win = winId ? HSO.wm.get(winId) : null;
+      // Приоритет: окно, в чью Grab Bar реально попадает луч (геометрия),
+      // затем hover, затем самое верхнее окно.
+      let win = HSO.__grabWin || null;
+      HSO.__grabWin = null;
+      if (!win && HSO.pointer.hoverWin) win = HSO.wm.get(HSO.pointer.hoverWin);
+      if (!win && HSO.wm.order.length) {
+        const lastId = HSO.wm.order[HSO.wm.order.length - 1];
+        win = HSO.wm.get(lastId) || null;
+      }
       if (!win) return;
       this.active = true;
       this.mode = "hand";
@@ -5141,7 +5219,14 @@ html.desktop .dock{max-width:560px}
       const parts = act.split(":");
       const scope = parts[0];
       const verb = parts[1] || "";
-      const winId = node.getAttribute("data-win");
+      // Окно определяем по data-win ИЛИ по ближайшему .win: кнопки внутри
+      // приложений (клавиши калькулятора, заметки, браузер) не дублируют
+      // data-win на каждом элементе.
+      let winId = node.getAttribute("data-win");
+      if (!winId && node.closest) {
+        const host = node.closest(".win");
+        if (host) winId = host.getAttribute("data-win-id");
+      }
       const win = winId ? WM().get(winId) : null;
 
       switch (scope) {
@@ -5743,22 +5828,12 @@ html.desktop .dock{max-width:560px}
     window.hsoMockHand = (on) => on ? HSO.handsLib.mockStart() : HSO.handsLib.mockStop();
 
     // Возврат в приложение — мягкая автоцентровка (чтобы окна не «уехали»)
-    // и перезапуск трекинга, который был приостановлен.
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && S.started) {
         setTimeout(() => HSO.sensors.autoReset(), 260);
         HSO.camera.syncCanvasSize();
         HSO.layout.recalc();
         HSO.wm.relayout(true);
-        if (HSO.camera.ready && HSO.handsLib && !HSO.handsLib.sendTimer) {
-          HSO.handsLib.startLoop();
-        }
-      } else if (document.visibilityState === "hidden" && HSO.handsLib) {
-        // Экономим батарею: останавливаем цикл трекинга до возврата
-        if (HSO.handsLib.sendTimer) {
-          cancelAnimationFrame(HSO.handsLib.sendTimer);
-          HSO.handsLib.sendTimer = null;
-        }
       }
     });
     // Пересборка ссылок компонентов после клонирования структур
@@ -5788,6 +5863,7 @@ html.desktop .dock{max-width:560px}
   HSO.boot = Boot;
 })();
 </script>
+
 <script>
 "use strict";
 /* ==========================================================================
@@ -5895,5 +5971,6 @@ html.desktop .dock{max-width:560px}
   HSO.gaze = Gaze;
 })();
 </script>
+
 </body>
 </html>

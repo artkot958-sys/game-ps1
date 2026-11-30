@@ -1,0 +1,227 @@
+<script>
+"use strict";
+/* ==========================================================================
+   ПЕРЕТАСКИВАНИЕ ОКОН
+   • касание/мышь — за верхнюю или нижнюю (белую) Grab Bar
+   • жест «пистолет» + удержание pinch на Grab Bar — окно следует за рукой
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const { clamp, $ } = HSO.util;
+  const S = HSO.state;
+
+  const Drag = {
+    active: false,
+    win: null,
+    mode: null,          // "touch" | "hand"
+    startScreen: { x: 0, y: 0 },
+    startWin: { x: 0, y: 0, z: 0 },
+    lastHand: { x: 0, y: 0 },
+    handStartTip: { x: 0, y: 0 },
+    startPinchDist: 0,
+    velocity: { x: 0, y: 0 },
+    lastMoveT: 0,
+    handHoldStart: 0,
+    _handBeginPending: false,
+
+    /* ---------- старт перетаскивания пальцем/мышью ---------- */
+    beginTouch(e, win) {
+      if (!win) return;
+      this.active = true;
+      this.mode = "touch";
+      this.win = win;
+      win.dragging = true;
+      win.free = true;
+      this.startScreen.x = e.clientX;
+      this.startScreen.y = e.clientY;
+      this.startWin.x = win.tx;
+      this.startWin.y = win.ty;
+      this.startWin.z = win.tz;
+      this.lastMoveT = performance.now();
+      HSO.wm.focus(win.id, true);
+      this.addListeners();
+      this.refreshPill();
+      HSO.toast.show("Окно захвачено — двигайте", "info", 1100);
+    },
+
+    addListeners() {
+      if (this._onMove) return;
+      this._onMove = (ev) => {
+        const e = ev.touches ? ev.touches[0] : ev;
+        if (!e) return;
+        this.moveTouch(e);
+      };
+      this._onUp = () => {
+        this.end("touch");
+      };
+      window.addEventListener("pointermove", this._onMove, { passive: true });
+      window.addEventListener("pointerup", this._onUp, { passive: true });
+      window.addEventListener("pointercancel", this._onUp, { passive: true });
+      window.addEventListener("touchmove", this._onMove, { passive: true });
+      window.addEventListener("touchend", this._onUp, { passive: true });
+    },
+
+    removeListeners() {
+      if (!this._onMove) return;
+      window.removeEventListener("pointermove", this._onMove);
+      window.removeEventListener("pointerup", this._onUp);
+      window.removeEventListener("pointercancel", this._onUp);
+      window.removeEventListener("touchmove", this._onMove);
+      window.removeEventListener("touchend", this._onUp);
+      this._onMove = null;
+      this._onUp = null;
+    },
+
+    /**
+     * Повернуть окно в пространстве (двумя действиями: «повернуть влево/вправо»).
+     * Угол хранится в win.userRy и переживает перестройку раскладки.
+     */
+    rotateWin(win, deltaDeg) {
+      if (!win) return;
+      win.userRy = clamp((win.userRy || 0) + deltaDeg, -45, 45);
+      win.try_ = win.userRy;
+      win.free = true;
+      HSO.dragWin.refreshPill();
+      HSO.toast.show("Поворот окна: " + Math.round(win.userRy) + "°", "info", 1200);
+    },
+
+    /** Перевод экранного смещения в мировые координаты окна */
+    toWorld(dx, dy, depth) {
+      const P = HSO.layout.P;
+      const z = depth != null ? depth : (this.win ? this.win.tz : 0);
+      // Окно ближе к наблюдателю (z > 0) двигается медленнее,
+      // дальше (z < 0) — быстрее: компенсируем перспективу.
+      const k = P / Math.max(120, P - z);
+      return { x: dx / k, y: dy / k };
+    },
+
+    moveTouch(e) {
+      if (!this.active || !this.win) return;
+      const dx = e.clientX - this.startScreen.x;
+      const dy = e.clientY - this.startScreen.y;
+      const w = this.toWorld(dx, dy);
+      const eye = HSO.eyes.left;
+      const r = eye.getBoundingClientRect();
+      const limX = r.width * 0.58;
+      const limY = r.height * 0.52;
+      this.win.tx = clamp(this.startWin.x + w.x, -limX, limX);
+      this.win.ty = clamp(this.startWin.y + w.y, -limY, limY);
+      // Небольшой наклон при перетаскивании — как в Horizon OS
+      this.win.try_ = clamp((-dx / r.width) * 12, -14, 14) + (this.win.userRy || 0);
+    },
+
+    /* ---------- старт перетаскивания рукой ---------- */
+    beginFromHand(g) {
+      if (this.active || !g) return;
+      // Приоритет: окно, в чью Grab Bar реально попадает луч (геометрия),
+      // затем hover, затем самое верхнее окно.
+      let win = HSO.__grabWin || null;
+      HSO.__grabWin = null;
+      if (!win && HSO.pointer.hoverWin) win = HSO.wm.get(HSO.pointer.hoverWin);
+      if (!win && HSO.wm.order.length) {
+        const lastId = HSO.wm.order[HSO.wm.order.length - 1];
+        win = HSO.wm.get(lastId) || null;
+      }
+      if (!win) return;
+      this.active = true;
+      this.mode = "hand";
+      this.win = win;
+      win.dragging = true;
+      win.free = true;
+      const p = HSO.pointer.screen;
+      this.handStartTip.x = p.x;
+      this.handStartTip.y = p.y;
+      this.lastHand.x = p.x;
+      this.lastHand.y = p.y;
+      this.startWin.x = win.tx;
+      this.startWin.y = win.ty;
+      this.startWin.z = win.tz;
+      this.startPinchDist = g.raw ? g.raw.pinchDist : 0.2;
+      HSO.wm.focus(win.id, true);
+      this.refreshPill();
+      HSO.toast.show("Захват окна — ведите рукой", "ok", 1400);
+      // подсветка grab bar
+      if (win.leftNode) {
+        win.leftNode.classList.add("drag-grab");
+        const gb = win.leftNode.querySelector(".win-grab-bottom");
+        if (gb) gb.classList.add("hot");
+      }
+      if (win.rightNode) {
+        const gb2 = win.rightNode.querySelector(".win-grab-bottom");
+        if (gb2) gb2.classList.add("hot");
+      }
+    },
+
+    updateFromHand(g) {
+      if (!this.active || this.mode !== "hand" || !this.win || !g) return;
+      if (!HSO.pointer || !HSO.pointer.screen) return;
+      const p = HSO.pointer.screen;
+      const dx = p.x - this.handStartTip.x;
+      const dy = p.y - this.handStartTip.y;
+      const w = this.toWorld(dx, dy);
+      const eye = HSO.eyes.left;
+      const r = eye.getBoundingClientRect();
+      const limX = r.width * 0.58;
+      const limY = r.height * 0.52;
+      this.win.tx = clamp(this.startWin.x + w.x, -limX, limX);
+      this.win.ty = clamp(this.startWin.y + w.y, -limY, limY);
+      // Глубина: сведение пальцев «ближе к себе» = окно ближе
+      const nowDist = g.raw ? g.raw.pinchDist : this.startPinchDist;
+      const depthDelta = clamp((this.startPinchDist - nowDist) * 900, -260, 260);
+      this.win.tz = clamp(this.startWin.z + depthDelta, -620, 200);
+      this.win.try_ = clamp((-dx / r.width) * 13, -16, 16) + (this.win.userRy || 0);
+    },
+
+    endFromHand(g) {
+      if (this.active && this.mode === "hand") this.end("hand");
+    },
+
+    end(mode) {
+      if (!this.active) return;
+      const win = this.win;
+      if (win) {
+        win.dragging = false;
+        win.free = true;
+        win.try_ = 0;
+        if (win.leftNode) {
+          win.leftNode.classList.remove("drag-grab");
+          const gb = win.leftNode.querySelector(".win-grab-bottom");
+          if (gb) gb.classList.remove("hot");
+        }
+        if (win.rightNode) {
+          const gb2 = win.rightNode.querySelector(".win-grab-bottom");
+          if (gb2) gb2.classList.remove("hot");
+        }
+        HSO.toast.show("Окно закреплено в пространстве", "ok", 1200);
+      }
+      this.active = false;
+      this.mode = null;
+      this.win = null;
+      this.removeListeners();
+      this.refreshPill();
+    },
+
+    /** Показать/скрыть плашку сброса раскладки */
+    refreshPill() {
+      let anyFree = false;
+      HSO.wm.wins.forEach((w) => { if (w.free && !w.closing) anyFree = true; });
+      HSO.eyes.both("[data-pill]").forEach((n) => n.classList.toggle("on", anyFree));
+    },
+
+    /** Сброс всех окон в штатную раскладку */
+    resetLayout() {
+      HSO.wm.wins.forEach((w) => {
+        w.free = false;
+        w.try_ = 0;
+        w.tz = 0;
+        w.userRy = 0;
+      });
+      HSO.wm.relayout(true);
+      this.refreshPill();
+      HSO.toast.show("Раскладка восстановлена", "ok", 1500);
+    }
+  };
+
+  HSO.dragWin = Drag;
+})();
+</script>

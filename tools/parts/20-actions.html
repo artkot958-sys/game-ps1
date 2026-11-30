@@ -1,0 +1,181 @@
+<script>
+"use strict";
+/* ==========================================================================
+   ACTIONS — единая шина команд (data-act="scope:verb")
+   ========================================================================== */
+(function () {
+  const HSO = window.HSO;
+  const S = HSO.state;
+  const WM = () => HSO.wm;
+
+  const Actions = {
+    /** Выполнить действие по DOM-элементу */
+    run(node, ev) {
+      if (!node) return;
+      const act = node.getAttribute("data-act");
+      if (!act) return;
+      const parts = act.split(":");
+      const scope = parts[0];
+      const verb = parts[1] || "";
+      // Окно определяем по data-win ИЛИ по ближайшему .win: кнопки внутри
+      // приложений (клавиши калькулятора, заметки, браузер) не дублируют
+      // data-win на каждом элементе.
+      let winId = node.getAttribute("data-win");
+      if (!winId && node.closest) {
+        const host = node.closest(".win");
+        if (host) winId = host.getAttribute("data-win-id");
+      }
+      const win = winId ? WM().get(winId) : null;
+
+      switch (scope) {
+        /* ---------------- Окно ---------------- */
+        case "win":
+          if (verb === "close") { WM().close(winId); setTimeout(() => HSO.dock.refreshBadges(), 380); }
+          else if (verb === "reset") { HSO.dragWin.resetLayout(); }
+          else if (verb === "min") { WM().toggleMin(winId); }
+          else if (verb === "expand") { WM().toggleExpand(winId); }
+          else if (verb === "rotL") { HSO.dragWin.rotateWin(win, +8); }
+          else if (verb === "rotR") { HSO.dragWin.rotateWin(win, -8); }
+          else if (verb === "grab") {
+            // Перетаскивание начинается на pointerdown (Pointer.onPointerDown)
+            // и на удержании pinch (Pointer.feed → Drag.beginFromHand)
+          }
+          break;
+
+        /* ---------------- Калькулятор ---------------- */
+        case "calc":
+          if (verb === "press" && win) {
+            HSO.calc.press(win, node.getAttribute("data-key"));
+            node.classList.add("hot");
+            setTimeout(() => node.classList.remove("hot"), 120);
+          }
+          break;
+
+        /* ---------------- Заметки ---------------- */
+        case "note":
+          if (verb === "add" && win) HSO.notes.add(win);
+          else if (verb === "clear" && win) HSO.notes.clear(win);
+          else if (verb === "done" && win) HSO.notes.toggle(win, node.getAttribute("data-id"));
+          else if (verb === "del" && win) HSO.notes.remove(win, node.getAttribute("data-id"));
+          break;
+
+        /* ---------------- Браузер ---------------- */
+        case "br":
+          if (!win) break;
+          if (verb === "go") {
+            const inp = win.q("[data-b-input]");
+            HSO.browser.navigate(win, inp.l ? inp.l.value : "");
+          } else if (verb === "quick") {
+            HSO.browser.navigate(win, node.getAttribute("data-url"));
+          } else if (verb === "vid") {
+            HSO.browser.video(win, node.getAttribute("data-url"));
+          } else if (verb === "tab") {
+            HSO.browser.openTab(win);
+          } else if (verb === "back") {
+            HSO.browser.back(win);
+          } else if (verb === "fwd") {
+            HSO.browser.openTab(win);
+          } else if (verb === "reload") {
+            if (win.state.url) HSO.browser.navigate(win, win.state.url, true);
+            else HSO.browser.home(win);
+          }
+          break;
+
+        /* ---------------- Библиотека ---------------- */
+        case "lib":
+          if (verb === "open") {
+            const appId = node.getAttribute("data-app");
+            if (appId) {
+              WM().open(appId);
+              setTimeout(() => HSO.dock.refreshBadges(), 60);
+              HSO.toast.show("Запуск: " + (HSO.apps[appId] ? HSO.apps[appId].name : appId), "ok", 1200);
+            }
+          }
+          break;
+
+        /* ---------------- Галерея ---------------- */
+        case "gal":
+          if (!win) break;
+          if (verb === "pick") {
+            const inp = document.getElementById("galleryInput");
+            if (inp) inp.click();
+          } else if (verb === "clear") {
+            win.state.media.forEach((m) => { try { URL.revokeObjectURL(m.url); } catch (e) {} });
+            win.state.media = [];
+            HSO.gallery.render(win);
+            HSO.toast.show("Медиа очищено", "ok", 1400);
+          } else if (verb === "open") {
+            HSO.gallery.open(win, parseInt(node.getAttribute("data-idx"), 10));
+          } else if (verb === "close") {
+            [win.leftNode, win.rightNode].forEach((n) => {
+              if (!n) return;
+              const ov = n.querySelector("[data-gal-ov]");
+              if (ov) ov.remove();
+            });
+          }
+          break;
+
+        /* ---------------- Док ---------------- */
+        case "dock":
+          if (verb === "toggle") {
+            const appId = node.getAttribute("data-app");
+            if (appId) {
+              WM().toggle(appId);
+              setTimeout(() => HSO.dock.refreshBadges(), 60);
+            }
+          } else if (verb === "open") {
+            const appId2 = node.getAttribute("data-app");
+            if (appId2) { WM().open(appId2); setTimeout(() => HSO.dock.refreshBadges(), 60); }
+          }
+          break;
+
+        /* ---------------- Режим ---------------- */
+        case "mode":
+          if (verb === "toggle" || verb === "") {
+            HSO.scene.toggleMode();
+            HSO.dock.syncMode();
+          }
+          break;
+
+        /* ---------------- Ресурсы ---------------- */
+        case "cam":
+          if (verb === "retry") {
+            HSO.camera.start();
+          }
+          break;
+
+        /* ---------------- Интерфейс ---------------- */
+        case "ui":
+          if (verb === "help") HSO.ui.openHelp();
+          else if (verb === "closeHelp") HSO.ui.closeModal();
+          else if (verb === "helpToggle") {
+            if (HSO.ui.modalOpen()) HSO.ui.closeModal(); else HSO.ui.openHelp();
+          }
+          break;
+
+        default:
+          console.warn("[HSO] unknown action", act);
+      }
+    },
+
+    /* Живой ввод (для поиска в браузере без Enter) */
+    runLiveInput(target) {
+      if (!target) return;
+      const winNode = target.closest ? target.closest(".win") : null;
+      if (!winNode) return;
+      const win = WM().get(winNode.dataset.winId);
+      if (!win) return;
+      const twin = target.getAttribute("data-vkey");
+      if (twin) {
+        [win.leftNode, win.rightNode].forEach((n) => {
+          if (!n) return;
+          const t = n.querySelector('[data-vkey="' + twin + '"]');
+          if (t && t !== target) t.value = target.value;
+        });
+      }
+    }
+  };
+
+  HSO.actions = Actions;
+})();
+</script>
