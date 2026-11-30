@@ -83,6 +83,18 @@
   .status.ok{color:var(--ok)}
   .status.err{color:#FF9A9A}
   .note{margin:14px 2px 0;font-size:11px;line-height:1.5;color:#7E93AE;text-align:center}
+  .trouble{margin-top:16px;border-top:1px solid rgba(140,190,255,.12);padding-top:12px}
+  .trouble summary{cursor:pointer;font-size:12.5px;color:#8FD2FF;list-style:none;display:flex;align-items:center;gap:6px}
+  .trouble summary::-webkit-details-marker{display:none}
+  .trouble summary::before{content:"▸";font-size:10px;transition:transform .18s}
+  .trouble[open] summary::before{transform:rotate(90deg)}
+  .trouble-body{margin-top:10px;font-size:12px;line-height:1.5;color:#C2D3E8}
+  .trouble-body p{margin:0 0 8px}
+  .trouble-body ul{margin:0 0 8px;padding-left:18px}
+  .trouble-body li{margin-bottom:5px}
+  .trouble-body b{color:#fff}
+  .trouble-body a{color:#8FD2FF}
+  .trouble-alt{color:#9DB2CE;font-size:11.5px}
   @media (max-width:380px){
     .card{padding:22px 16px 16px;border-radius:22px}
     h1{font-size:17px}
@@ -129,6 +141,30 @@
       <li><span class="n">3</span><span>Запустите <b>Horizon Spatial OS</b> — оно сразу откроется в горизонтальном режиме.</span></li>
       <li><span class="n">4</span><span>Разрешите доступ к камере для Passthrough и трекинга рук.</span></li>
     </ol>
+
+    <details class="trouble">
+      <summary>Пишет «Приложение не установлено»?</summary>
+      <div class="trouble-body">
+        <p>Версия 1.1.0 (сборка 2) исправляет главную причину: ресурсы внутри APK
+           теперь лежат так, как требует Android 11+. Если ошибка осталась:</p>
+        <ul>
+          <li><b>Удалите старую копию.</b> Сборка 1.1.0 могла упереться в подпись
+              предыдущей — «Настройки» → «Приложения» → Horizon Spatial OS → «Удалить».
+              Переустановка «поверх» с другой подписью невозможна.</li>
+          <li><b>Не открывайте файл из мессенджера.</b> Telegram/WhatsApp отдают его
+              через свой просмотрщик. Скачайте в «Загрузки» и откройте оттуда,
+              либо через файловый менеджер.</li>
+          <li><b>Проверьте размер:</b> должно быть <b>13 313 834 байт</b>. Если меньше —
+              файл докачался не полностью, скачайте заново.</li>
+          <li><b>Мало места.</b> Нужно ~60 МБ свободного места на время установки.</li>
+          <li><b>Android 8.0+</b> — минимум для этого APK.</li>
+        </ul>
+        <p class="trouble-alt">Совсем не ставится? Скачайте
+           <a href="horizon-apk-bundle.html">офлайн-сборщик</a> (один HTML, внутри
+           APK) и запустите его на телефоне — получится тот же файл, но без
+           посредников-мессенджеров.</p>
+      </div>
+    </details>
 
     <div class="alt">
       <span>Вся ОС в браузере: <a id="web" href="../index.html">открыть index.html</a></span>
