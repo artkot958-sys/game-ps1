@@ -1330,6 +1330,11 @@ html.low-gpu .dock-inner,
 html.low-gpu .vkb{-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3)}
 html.low-gpu .stars{opacity:.55}
 
+/* Портрет в APK: ОС всё равно рисуется стерео, предупреждение не блокирует */
+html.in-app .rot-warn{background:rgba(3,5,10,.55);pointer-events:none;justify-content:flex-end;padding-bottom:16vh}
+html.in-app .rot-warn.on{display:flex}
+html.in-app .rot-warn *{pointer-events:none}
+
 /* На ПК (предпросмотр без телефона) — подсказка и увеличенный док */
 html.desktop .start-sub::after{
   content:" Открыто на компьютере: панорама датчиков недоступна, управляйте мышью и клавишами 1–5, V — режим.";
