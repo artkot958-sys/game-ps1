@@ -3260,10 +3260,18 @@ html.desktop .dock{max-width:560px}
       this.floors = HSO.eyes.both(".floor-grid");
       this.passthroughs = HSO.eyes.both("[data-passthrough]");
       this.space = HSO.eyes.both(".space3d");
+      // Плоскость пола: ползающий луч + параллакс-смещение при повороте головы
+      this.planes = HSO.eyes.both(".floor-grid .plane");
+      this._ptf = "";
+      this._dtf = "";
     },
     /** Вызывается каждый кадр */
     update(dt) {
       if (!this.worlds || !this.worlds.length) this.cacheRefs();
+      if (!this.planes || !this.planes.length) {
+        this.planes = HSO.eyes.both(".floor-grid .plane");
+        this._ptf = "";
+      }
       const s = S.sensor;
       const yaw = s.yawS || 0;
       const pitch = s.pitchS || 0;
@@ -3279,6 +3287,15 @@ html.desktop .dock{max-width:560px}
                    "rotateZ(" + (roll * kRoll).toFixed(2) + "deg)";
       for (let i = 0; i < this.worlds.length; i++) {
         this.worlds[i].style.transform = wTf;
+      }
+      // Пол: ближняя плоскость смещается против поворота головы и «убегает»
+      // под ноги — так сетка читается как настоящий пол комнаты.
+      const pdx = clamp(-yaw * 1.6, -70, 70);
+      const pdy = clamp(pitch * 1.1, -34, 34);
+      const pTf2 = "rotateX(74deg) translate3d(" + pdx.toFixed(1) + "px," + pdy.toFixed(1) + "px,0)";
+      if (pTf2 !== this._ptf) {
+        this._ptf = pTf2;
+        for (let i = 0; i < this.planes.length; i++) this.planes[i].style.transform = pTf2;
       }
       // Небо / купол — вращается сильнее (дали)
       const dTf = "translate(-50%,-50%) rotate(" + (roll * 0.10).toFixed(2) + "deg) " +
@@ -4579,10 +4596,15 @@ html.desktop .dock{max-width:560px}
     lastMoveT: 0,
     handHoldStart: 0,
     _handBeginPending: false,
+    // инерция после броска
+    inertWin: null,
+    inertV: { x: 0, y: 0 },
+    _samp: { t: 0, x: 0, y: 0, vx: 0, vy: 0 },
 
     /* ---------- старт перетаскивания пальцем/мышью ---------- */
     beginTouch(e, win) {
       if (!win) return;
+      this.stopInertia();
       this.active = true;
       this.mode = "touch";
       this.win = win;
@@ -4594,6 +4616,11 @@ html.desktop .dock{max-width:560px}
       this.startWin.y = win.ty;
       this.startWin.z = win.tz;
       this.lastMoveT = performance.now();
+      this._samp.t = this.lastMoveT;
+      this._samp.x = win.tx;
+      this._samp.y = win.ty;
+      this._samp.vx = 0;
+      this._samp.vy = 0;
       HSO.wm.focus(win.id, true);
       this.addListeners();
       this.refreshPill();
@@ -4664,6 +4691,24 @@ html.desktop .dock{max-width:560px}
       this.win.ty = clamp(this.startWin.y + w.y, -limY, limY);
       // Небольшой наклон при перетаскивании — как в Horizon OS
       this.win.try_ = clamp((-dx / r.width) * 12, -14, 14) + (this.win.userRy || 0);
+      this.sampleVelocity(this.win);
+    },
+
+    /** Оценка скорости окна (мировые px/сек) по двум последним кадрам */
+    sampleVelocity(win) {
+      const t = performance.now();
+      const dt = t - this._samp.t;
+      if (dt < 6) return;
+      const k = dt / 1000;
+      const vx = (win.tx - this._samp.x) / k;
+      const vy = (win.ty - this._samp.y) / k;
+      // сглаживание, чтобы не «дёргало» от единичного шумного кадра
+      this._samp.vx = this._samp.vx * 0.35 + vx * 0.65;
+      this._samp.vy = this._samp.vy * 0.35 + vy * 0.65;
+      this._samp.t = t;
+      this._samp.x = win.tx;
+      this._samp.y = win.ty;
+      this.lastMoveT = t;
     },
 
     /* ---------- старт перетаскивания рукой ---------- */
@@ -4726,6 +4771,7 @@ html.desktop .dock{max-width:560px}
       const depthDelta = clamp((this.startPinchDist - nowDist) * 900, -260, 260);
       this.win.tz = clamp(this.startWin.z + depthDelta, -620, 200);
       this.win.try_ = clamp((-dx / r.width) * 13, -16, 16) + (this.win.userRy || 0);
+      this.sampleVelocity(this.win);
     },
 
     endFromHand(g) {
@@ -4735,10 +4781,13 @@ html.desktop .dock{max-width:560px}
     end(mode) {
       if (!this.active) return;
       const win = this.win;
+      const wasMode = this.mode;
       if (win) {
         win.dragging = false;
         win.free = true;
-        win.try_ = 0;
+        // Возвращаем наклон к «своему» углу окна, а не к нулю:
+        // иначе повёрнутое кнопками ↺/↻ окно выпрямлялось бы после перетаскивания.
+        win.try_ = win.userRy || 0;
         if (win.leftNode) {
           win.leftNode.classList.remove("drag-grab");
           const gb = win.leftNode.querySelector(".win-grab-bottom");
@@ -4749,12 +4798,60 @@ html.desktop .dock{max-width:560px}
           if (gb2) gb2.classList.remove("hot");
         }
         HSO.toast.show("Окно закреплено в пространстве", "ok", 1200);
+        // «Бросок»: отпустили на ходу — окно доезжает по инерции.
+        if (wasMode === "touch") {
+          const sp = Math.hypot(this._samp.vx, this._samp.vy);
+          if (sp > 260) this.startInertia(win, this._samp.vx, this._samp.vy);
+        }
       }
       this.active = false;
       this.mode = null;
       this.win = null;
       this.removeListeners();
       this.refreshPill();
+    },
+
+    /* ---------- инерция после броска ---------- */
+    startInertia(win, vx, vy) {
+      if (!win) return;
+      // Ограничиваем бросок, чтобы окно не улетало за пределы глаза
+      const maxV = 2600;
+      const sp = Math.hypot(vx, vy);
+      const k = sp > maxV ? maxV / sp : 1;
+      this.inertWin = win;
+      this.inertV.x = vx * k;
+      this.inertV.y = vy * k;
+    },
+
+    stopInertia() {
+      this.inertWin = null;
+      this.inertV.x = 0;
+      this.inertV.y = 0;
+    },
+
+    /** Вызывается каждый кадр из главного цикла */
+    updateInertia(dt) {
+      const w = this.inertWin;
+      if (!w || w.closing || w.minimized) { this.stopInertia(); return; }
+      const eye = HSO.eyes.left;
+      if (!eye || !eye.getBoundingClientRect) { this.stopInertia(); return; }
+      const r = eye.getBoundingClientRect();
+      const limX = r.width * 0.58;
+      const limY = r.height * 0.52;
+      const step = { x: this.inertV.x * dt, y: this.inertV.y * dt };
+      const nx = w.tx + step.x;
+      const ny = w.ty + step.y;
+      const hitX = nx !== clamp(nx, -limX, limX);
+      const hitY = ny !== clamp(ny, -limY, limY);
+      w.tx = clamp(nx, -limX, limX);
+      w.ty = clamp(ny, -limY, limY);
+      if (hitX) this.inertV.x = 0;
+      if (hitY) this.inertV.y = 0;
+      // трение: ~2.6 с до полной остановки, с затуханием как у «мягкого» стекла
+      const decay = Math.pow(0.055, dt);
+      this.inertV.x *= decay;
+      this.inertV.y *= decay;
+      if (Math.hypot(this.inertV.x, this.inertV.y) < 24) this.stopInertia();
     },
 
     /** Показать/скрыть плашку сброса раскладки */
@@ -4766,6 +4863,7 @@ html.desktop .dock{max-width:560px}
 
     /** Сброс всех окон в штатную раскладку */
     resetLayout() {
+      this.stopInertia();
       HSO.wm.wins.forEach((w) => {
         w.free = false;
         w.try_ = 0;
@@ -5537,6 +5635,9 @@ html.desktop .dock{max-width:560px}
 
     // Окна
     HSO.wm.render(dt);
+
+    // Инерция брошенного окна
+    if (HSO.dragWin && !HSO.dragWin.active) HSO.dragWin.updateInertia(dt);
 
     // Перетаскивание рукой
     if (HSO.dragWin && HSO.dragWin.active && HSO.dragWin.mode === "hand") {

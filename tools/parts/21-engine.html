@@ -120,6 +120,9 @@
     // Окна
     HSO.wm.render(dt);
 
+    // Инерция брошенного окна
+    if (HSO.dragWin && !HSO.dragWin.active) HSO.dragWin.updateInertia(dt);
+
     // Перетаскивание рукой
     if (HSO.dragWin && HSO.dragWin.active && HSO.dragWin.mode === "hand") {
       const g = HSO.gestures ? HSO.gestures.lastG : null;
