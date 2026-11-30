@@ -1,0 +1,12 @@
+# Сборка APK
+.apk-build/
+.certs/
+*.jks
+*.p12
+
+# Локальные артефакты
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+node_modules/
