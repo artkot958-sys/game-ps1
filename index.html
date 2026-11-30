@@ -617,7 +617,7 @@ img,svg,video,canvas{display:block}
 }
 .bview iframe,.bview video{
   position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;
-  touch-action:pan-y;
+  touch-action:none;
 }
 .bview video{object-fit:contain}
 .bplaceholder{
@@ -987,13 +987,6 @@ img,svg,video,canvas{display:block}
   pointer-events:none;opacity:0;transition:opacity .4s;
 }
 #stereoRoot.on ~ .sbs-line{opacity:.9}
-.sbs-overlay{position:absolute;inset:0;z-index:70;pointer-events:none;display:none}
-.ipd-marks{
-  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-  width:120px;height:120px;pointer-events:none;opacity:0;transition:opacity .3s;
-}
-.ipd-marks.on{opacity:.8}
-
 /* Плавающая кнопка «сброс раскладки» (появляется, когда окно сдвинуто) */
 .layout-pill{
   position:absolute;left:50%;bottom:74px;z-index:33;
@@ -1011,6 +1004,23 @@ img,svg,video,canvas{display:block}
 .layout-pill.on{opacity:1;visibility:visible;pointer-events:auto;transform:translate(-50%,0) scale(1)}
 .layout-pill svg{width:13px;height:13px;color:#7fd4ff}
 .layout-pill:hover,.layout-pill.hot{background:rgba(0,129,251,.38);box-shadow:0 0 0 1px rgba(130,205,255,.6),0 0 20px rgba(0,150,255,.45)}
+
+/* Калибровочные перекрестия по углам (совмещение линз Cardboard) */
+.eye-calib{
+  position:absolute;inset:0;z-index:44;pointer-events:none;
+  opacity:.9;
+}
+.eye-calib::before,.eye-calib::after,
+.eye-calib i::before,.eye-calib i::after{
+  content:"";position:absolute;width:13px;height:13px;
+  border:1px solid rgba(150,235,255,.55);
+  box-shadow:0 0 8px rgba(0,180,255,.35);
+}
+.eye-calib::before{left:6px;top:6px;border-right:0;border-bottom:0}
+.eye-calib::after{right:6px;top:6px;border-left:0;border-bottom:0}
+.eye-calib i::before{left:6px;bottom:6px;border-right:0;border-top:0}
+.eye-calib i::after{right:6px;bottom:6px;border-left:0;border-top:0}
+html.calib-off .eye-calib{display:none}
 
 /* ==========================================================================
    13. TOAST / УВЕДОМЛЕНИЯ
@@ -1194,6 +1204,61 @@ img,svg,video,canvas{display:block}
   font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:rgba(190,215,240,.68);
 }
 
+/* --------------------------------------------------------------------------
+   Телефон в ландшафте: стартовый экран должен читаться без прокрутки
+   -------------------------------------------------------------------------- */
+@media (max-height:520px) and (orientation:landscape){
+  #startScreen{padding:10px;justify-content:center}
+  .start-card{
+    max-width:none;width:100%;
+    display:grid;
+    grid-template-columns:auto 1fr;
+    grid-template-areas:
+      "logo head"
+      "checks checks"
+      "actions actions"
+      "tips tips"
+      "foot foot";
+    gap:8px 14px;
+    align-items:center;
+    padding:13px 16px;
+    border-radius:22px;
+    text-align:left;
+  }
+  .start-logo{grid-area:logo;width:52px;height:52px;margin:0;border-radius:16px}
+  .start-logo svg{width:32px;height:32px}
+  .start-badge{display:none}
+  .start-kicker{display:none}
+  .start-h1{grid-area:head;font-size:20px;margin:0 0 2px;align-self:start}
+  .start-sub{
+    grid-area:head;margin:0;font-size:10.8px;line-height:1.35;max-width:none;
+    align-self:end;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .start-checks{grid-area:checks;grid-template-columns:repeat(4,1fr);gap:5px;margin:0}
+  .chk{font-size:9px;padding:4px 6px}
+  .chk .cv{font-size:8px}
+  .start-actions{grid-area:actions;flex-direction:row;gap:8px;margin:0}
+  .btn-launch{height:44px;font-size:13px;flex:1 1 auto;padding:0 12px}
+  .btn-launch svg{width:18px;height:18px}
+  .btn-download{flex:0 0 auto;height:44px;font-size:11.5px;padding:0 12px;width:auto}
+  .btn-download small{display:none}
+  .start-tips{grid-area:tips;padding:7px 9px}
+  .start-tips h5{display:none}
+  .start-tips ul{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;padding-left:12px}
+  .start-tips li{font-size:9.6px;line-height:1.3}
+  .start-foot{grid-area:foot;margin:0;font-size:8.6px;text-align:left}
+}
+@media (max-height:420px) and (orientation:landscape){
+  .start-tips{display:none}
+  .start-foot .warn{display:none}
+  .start-card{gap:6px 12px;padding:10px 14px}
+  .start-h1{font-size:18px}
+  .start-sub{-webkit-line-clamp:1}
+  .btn-launch{height:40px}
+  .btn-download{height:40px}
+}
+
 /* ==========================================================================
    15. МОДАЛЬНОЕ ОКНО «КАК НАДЕТЬ» / HELP
    ========================================================================== */
@@ -1272,36 +1337,8 @@ img,svg,video,canvas{display:block}
 
 .body-lock{overflow:hidden!important;position:fixed!important;width:100%!important;height:100%!important}
 
-/* Дебаг-сетка калибровки */
-.calib-grid{
-  position:absolute;inset:0;z-index:45;pointer-events:none;display:none;
-  background-image:
-    linear-gradient(rgba(0,255,200,.14) 1px,transparent 1px),
-    linear-gradient(90deg,rgba(0,255,200,.14) 1px,transparent 1px);
-  background-size:40px 40px;
-}
-.calib-grid.on{display:block}
-.calib-cross{
-  position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;
-  border:1px solid rgba(0,255,200,.5);border-radius:50%;
-}
-.calib-cross::before,.calib-cross::after{
-  content:"";position:absolute;background:rgba(0,255,200,.5);
-}
-.calib-cross::before{left:50%;top:-8px;bottom:-8px;width:1px}
-.calib-cross::after{top:50%;left:-8px;right:-8px;height:1px}
-
-/* Анимация появления окон */
-@keyframes winPop{
-  0%{opacity:0;transform:translateZ(-260px) scale(.82)}
-  60%{opacity:1}
-  100%{opacity:1;transform:translateZ(0) scale(1)}
-}
-.win.pop{animation:winPop .5s var(--ease-out) both}
+/* Закрытие окна — плавное затухание вместо резкого удаления */
 .win.closing{opacity:0!important;transition:opacity .3s var(--ease),transform .3s var(--ease)}
-@keyframes winClose{
-  to{opacity:0;transform:translateZ(-180px) scale(.88)}
-}
 
 /* Салют-вспышка при клике */
 .flash{
@@ -1314,9 +1351,6 @@ img,svg,video,canvas{display:block}
   from{opacity:1;transform:scale(.4)}
   to{opacity:0;transform:scale(6)}
 }
-
-/* Индикатор FPS-графика */
-.perf{display:none}
 
 /* ==========================================================================
    16.1 АДАПТАЦИЯ ПОД APK-ВЕБВЬЮ И СЛАБЫЕ GPU
@@ -1588,6 +1622,11 @@ html.desktop .dock{max-width:560px}
 
     <div class="eye-grain"></div>
     <div class="eye-fx"></div>
+
+    <!-- Калибровочные метки: общие перекрестия для совмещения линз -->
+    <div class="eye-calib" data-calib aria-hidden="true">
+      <i class="visually-hidden">—</i>
+    </div>
   </section>
 
   <!-- ПРАВЫЙ ГЛАЗ (наполняется клоном левого) -->
@@ -1668,6 +1707,11 @@ html.desktop .dock{max-width:560px}
       </button>
       <button class="nbtn" id="btnExitVr" type="button" style="flex:1;justify-content:center;height:40px;border-radius:12px">
         Выйти из VR
+      </button>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="nbtn" id="btnCalibMarks" type="button" style="flex:1;justify-content:center;height:40px;border-radius:12px">
+        Метки совмещения линз
       </button>
     </div>
   </div>
@@ -4341,6 +4385,7 @@ html.desktop .dock{max-width:560px}
       else if (e.key === "4") HSO.wm.toggle("notes");
       else if (e.key === "5") HSO.wm.toggle("gallery");
       else if (e.key.toLowerCase() === "v") HSO.scene && HSO.scene.toggleMode();
+      else if (e.key.toLowerCase() === "c") HSO.ui && HSO.ui.toggleCalib();
       else if (e.key === "Escape") {
         const live = HSO.wm.order.filter((id) => HSO.wm.wins.has(id));
         if (live.length) HSO.wm.close(live[live.length - 1]);
@@ -5232,6 +5277,14 @@ html.desktop .dock{max-width:560px}
       S.modalOpen = false;
     },
     /** Вспышка при клике — ровно в том глазу, где был клик */
+    /** Калибровочные метки по углам глаза (совмещение линз Cardboard) */
+    toggleCalib(force) {
+      const off = force != null ? !force : !document.documentElement.classList.contains("calib-off");
+      document.documentElement.classList.toggle("calib-off", off);
+      HSO.toast.show(off ? "Метки скрыты" : "Метки включены — совместите перекрестия линз", "info", 1800);
+      return !off;
+    },
+
     /** Выход из VR: снять fullscreen, вернуть стартовый экран в 1 клик */
     exitVr() {
       try {
@@ -5435,6 +5488,8 @@ html.desktop .dock{max-width:560px}
       });
       const exitVr = document.getElementById("btnExitVr");
       if (exitVr) exitVr.addEventListener("click", () => UI.exitVr());
+      const calibMarks = document.getElementById("btnCalibMarks");
+      if (calibMarks) calibMarks.addEventListener("click", () => UI.toggleCalib());
 
       // После разблокировки системного UI (immersive) — вернуть полный экран
       document.addEventListener("fullscreenchange", () => {
