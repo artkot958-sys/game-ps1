@@ -8,12 +8,12 @@
 Плюс **готовый APK** — скачивается в один клик кнопкой на стартовом экране.
 
 ```
-index.html                      ← вся ОС (единый файл, ~5,5 тыс. строк)
+index.html                      ← вся ОС (единый файл, ~6 тыс. строк)
 download/horizon-spatial-os.apk ← подписанный APK (Android 8+), ландшафт
 mediapipe/hands/                ← локальный MediaPipe Hands (офлайн, без CDN)
 tools/build_apk.sh              ← пересборка APK из index.html
 tools/serve_https.py            ← HTTPS-сервер для запуска на телефоне
-tests/                          ← автотесты (jsdom, 112 проверок)
+tests/                          ← автотесты (jsdom, 165 проверок, 9 наборов)
 tools/test_highlights.md        ← чек-лист ручной проверки на телефоне
 tools/app/                      ← исходники Android-обёртки (WebView)
 ```
@@ -60,7 +60,8 @@ adb install -r download/horizon-spatial-os.apk
 
 ```bash
 npm i          # jsdom (только для тестов)
-npm test       # 112 автопроверок: стерео, окна, приложения, жесты, раскладка
+npm test       # 165 автопроверок: стерео, окна, приложения, жесты, раскладка,
+               # инерция перетаскивания, история браузера, синхронное видео
 npm start      # HTTPS-сервер на :8443
 npm run apk    # пересборка APK
 ```
