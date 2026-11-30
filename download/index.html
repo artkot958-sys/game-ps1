@@ -218,7 +218,11 @@
     });
   }
 
-  probe();
+  // Через CDN (jsDelivr и подобные) страница отдаётся прямо из репозитория:
+  // относительная ссылка ведёт на тот же файл в CDN — проверять нечего.
+  var onCdn = /(^|\.)(jsdelivr\.net|statically\.io|githack\.com)$/.test(location.hostname);
+  if (onCdn) setStatus("Ссылка готова — нажмите кнопку", "ok");
+  else probe();
 })();
 </script>
 </body>
