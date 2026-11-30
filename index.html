@@ -404,6 +404,14 @@ img,svg,video,canvas{display:block}
 .win-btn:hover,.win-btn.hot{background:rgba(0,129,251,.30);color:#fff;box-shadow:0 0 0 1px rgba(120,200,255,.6),0 0 18px rgba(0,140,255,.55);transform:scale(1.06)}
 .win-btn.close:hover,.win-btn.close.hot{background:rgba(255,72,92,.34);box-shadow:0 0 0 1px rgba(255,120,135,.7),0 0 18px rgba(255,60,90,.5)}
 
+.win-tools .win-btn.rotate{width:27px;height:27px;opacity:.72}
+.win-tools .win-btn.rotate svg{width:13px;height:13px}
+.win-tools .win-btn.rotate:hover,.win-tools .win-btn.rotate.hot{opacity:1}
+/* На очень узких окнах кнопки поворота уступают место заголовку */
+@media (max-width:360px){
+  .win-tools .win-btn.rotate{display:none}
+}
+
 /* Grab Bar — верхняя */
 .win-grab-top{
   position:relative;flex:0 0 auto;height:var(--grab-h);
@@ -1677,6 +1685,18 @@ html.desktop .dock{max-width:560px}
     <div class="sheet-row">
       <div class="sr-ico">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4.5 12a7.5 7.5 0 1 1 2.2 5.3"/><path d="M4.5 7.5V12H9"/>
+        </svg>
+      </div>
+      <div class="sr-txt">
+        <b>Поворот окна</b>
+        <span>Кнопки ↺ / ↻ в заголовке окна разворачивают его в пространстве (±45°). «Сбросить раскладку» возвращает все окна на место.</span>
+      </div>
+    </div>
+
+    <div class="sheet-row">
+      <div class="sr-ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 5h16"/><path d="M4 19h16"/><path d="M8 9v6"/><path d="M16 9v6"/><path d="M8 12h8"/>
         </svg>
       </div>
@@ -1820,6 +1840,8 @@ html.desktop .dock{max-width:560px}
     err: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v5"/><circle cx="12" cy="16.4" r="1" fill="currentColor"/></svg>',
     warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 21 20H3z"/><path d="M12 10v4.4"/><circle cx="12" cy="17.4" r="1" fill="currentColor"/></svg>',
     info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1" fill="currentColor"/></svg>',
+    rotL: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9a9 9 0 0 1 15 4"/><path d="M4 4.5V9h4.5"/></svg>',
+    rotR: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 9a9 9 0 0 0-15 4"/><path d="M20 4.5V9h-4.5"/></svg>',
     download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 19h16"/></svg>',
     sparkle: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l1.9 6.1 6.1 1.9-6.1 1.9L12 18.6l-1.9-6.1L4 10.6l6.1-1.9z"/></svg>',
     grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
@@ -2085,6 +2107,7 @@ html.desktop .dock{max-width:560px}
       this.dragging = false;
       this.closing = false;
       this.free = false;          // позиция задана пользователем
+      this.userRy = 0;            // собственный поворот окна (кнопки ↺/↻)
       this.leftNode = null;
       this.rightNode = null;
       this.state = {};            // состояние приложения
@@ -2110,6 +2133,8 @@ html.desktop .dock{max-width:560px}
               '<div class="win-sub">' + esc(a.sub) + "</div>" +
             "</div>" +
             '<div class="win-tools">' +
+              '<button class="win-btn rotate" type="button" data-act="win:rotL" data-win="' + this.id + '" aria-label="Повернуть влево">' + SVG.rotL + "</button>" +
+              '<button class="win-btn rotate" type="button" data-act="win:rotR" data-win="' + this.id + '" aria-label="Повернуть вправо">' + SVG.rotR + "</button>" +
               '<button class="win-btn" type="button" data-act="win:min" data-win="' + this.id + '" aria-label="Свернуть">' + SVG.minus + "</button>" +
               '<button class="win-btn" type="button" data-act="win:expand" data-win="' + this.id + '" aria-label="Развернуть">' + SVG.expand + "</button>" +
               '<button class="win-btn close" type="button" data-act="win:close" data-win="' + this.id + '" aria-label="Закрыть">' + SVG.close + "</button>" +
@@ -2169,7 +2194,7 @@ html.desktop .dock{max-width:560px}
 
     setTarget(pos, animate) {
       this.tx = pos.x; this.ty = pos.y; this.tz = pos.z;
-      this.try_ = pos.ry || 0;
+      this.try_ = (pos.ry || 0) + (this.userRy || 0);
       if (pos.w && pos.w !== this.tw) { this.tw = pos.w; }
       if (pos.h && pos.h !== this.th) { this.th = pos.h; }
       if (!animate) {
@@ -2364,6 +2389,7 @@ html.desktop .dock{max-width:560px}
         if (w.free) return;
         const s = slots.get(w.id);
         if (!s) return;
+        if (w.userRy) s.ry = (s.ry || 0) + w.userRy;
         w.setTarget(s, animate);
       });
       this.updateDock();
@@ -4478,6 +4504,19 @@ html.desktop .dock{max-width:560px}
       this._onUp = null;
     },
 
+    /**
+     * Повернуть окно в пространстве (кнопки ↺ / ↻ в заголовке).
+     * Угол хранится в win.userRy и переживает перестройку раскладки.
+     */
+    rotateWin(win, deltaDeg) {
+      if (!win) return;
+      win.userRy = clamp((win.userRy || 0) + deltaDeg, -45, 45);
+      win.try_ = win.userRy;
+      win.free = true;
+      this.refreshPill();
+      HSO.toast.show("Поворот окна: " + Math.round(win.userRy) + "°", "info", 1200);
+    },
+
     /** Перевод экранного смещения в мировые координаты окна */
     toWorld(dx, dy, depth) {
       const P = HSO.layout.P;
@@ -4500,7 +4539,7 @@ html.desktop .dock{max-width:560px}
       this.win.tx = clamp(this.startWin.x + w.x, -limX, limX);
       this.win.ty = clamp(this.startWin.y + w.y, -limY, limY);
       // Небольшой наклон при перетаскивании — как в Horizon OS
-      this.win.try_ = clamp((-dx / r.width) * 12, -14, 14);
+      this.win.try_ = clamp((-dx / r.width) * 12, -14, 14) + (this.win.userRy || 0);
     },
 
     /* ---------- старт перетаскивания рукой ---------- */
@@ -4555,7 +4594,7 @@ html.desktop .dock{max-width:560px}
       const nowDist = g.raw ? g.raw.pinchDist : this.startPinchDist;
       const depthDelta = clamp((this.startPinchDist - nowDist) * 900, -260, 260);
       this.win.tz = clamp(this.startWin.z + depthDelta, -620, 200);
-      this.win.try_ = clamp((-dx / r.width) * 13, -16, 16);
+      this.win.try_ = clamp((-dx / r.width) * 13, -16, 16) + (this.win.userRy || 0);
     },
 
     endFromHand(g) {
@@ -4600,6 +4639,7 @@ html.desktop .dock{max-width:560px}
         w.free = false;
         w.try_ = 0;
         w.tz = 0;
+        w.userRy = 0;
       });
       HSO.wm.relayout(true);
       this.refreshPill();
@@ -5092,6 +5132,8 @@ html.desktop .dock{max-width:560px}
           else if (verb === "reset") { HSO.dragWin.resetLayout(); }
           else if (verb === "min") { WM().toggleMin(winId); }
           else if (verb === "expand") { WM().toggleExpand(winId); }
+          else if (verb === "rotL") { HSO.dragWin.rotateWin(win, +8); }
+          else if (verb === "rotR") { HSO.dragWin.rotateWin(win, -8); }
           else if (verb === "grab") {
             // Перетаскивание начинается на pointerdown (Pointer.onPointerDown)
             // и на удержании pinch (Pointer.feed → Drag.beginFromHand)
