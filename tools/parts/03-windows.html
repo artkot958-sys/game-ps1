@@ -22,7 +22,39 @@
 /* На телефоне 3D-слой окон — самое дорогое место. Оставляем preserve-3d
    только для самих окон, а мир двигаем 2D-сдвигом + поворотом. */
 html.touch .space3d{perspective:900px}
-html.touch .win{will-change:transform;backface-visibility:hidden}
+
+/* --------------------------------------------------------------------------
+   КЛЮЧ К 30+ FPS НА ТЕЛЕФОНЕ
+
+   .space3d раньше был единым preserve-3d-слоем: при каждом повороте головы
+   браузеру приходилось перерисовывать весь слой со всеми окнами.
+   Теперь каждый глаз — обычный 2D-контейнер, а КАЖДОЕ окно — самостоятельный
+   композитный слой (translate3d → GPU). Поворот головы меняет только
+   transform окон, содержимое не перерисовывается вообще.
+   -------------------------------------------------------------------------- */
+html.touch .space3d{
+  /* perspective на контейнере остаётся: каждый поворот окна получает
+     собственную перспективу и выглядит объёмно, но слой НЕ является
+     единым preserve-3d-полотном — окна композитятся по отдельности. */
+  perspective:900px;
+  transform-style:flat;
+  overflow:visible;              /* окно должно уметь уйти за край, а не обрезаться */
+}
+html.touch .space3d .world{
+  transform:none!important;      /* мировая система координат = центр глаза */
+  transform-style:flat;
+}
+html.touch .win{
+  will-change:transform,opacity;
+  backface-visibility:hidden;
+  transform-style:flat;
+  contain:layout style paint;
+}
+html.touch .win-shell{
+  /* blur уже выключен в 07-resp; здесь убираем дорогой conic-gradient-ореол */
+  contain:paint;
+  transform:none;
+}
 
 /* --- 4.1 Окно --- */
 .win{

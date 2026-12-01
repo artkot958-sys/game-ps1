@@ -40,6 +40,17 @@
             // Перетаскивание начинается на pointerdown (Pointer.onPointerDown)
             // и на удержании pinch (Pointer.feed → Drag.beginFromHand)
           }
+          else if (verb === "center") {
+            // ВАЖНО: это та же ветка, что и у док-кнопки. Раньше ниже висел
+            // второй case "win" с центрированием — он был недостижим,
+            // и кнопка «Центрировать перед собой» не работала вовсе.
+            const id = winId || S.activeWindow;
+            const target = id ? WM().get(id) : null;
+            if (target) WM().centerOnView(target.id);
+            else if (WM().order.length) WM().centerOnView(WM().order[WM().order.length - 1]);
+            else HSO.toast.show("Нет открытых окон", "info", 1400);
+          }
+          else if (verb === "centerAll") { WM().centerAll(); }
           break;
 
         /* ---------------- Калькулятор ---------------- */

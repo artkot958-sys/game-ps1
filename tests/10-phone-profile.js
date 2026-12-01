@@ -125,9 +125,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(400);
   const live3 = HSO.wm.order.map((id) => HSO.wm.get(id)).filter((x) => x && !x.closing);
   ok("три окна", live3.length === 3, "n=" + live3.length);
-  const allFit = live3.every((x) => Math.abs(x.tx) + x.tw / 2 <= HSO.layout.eyeW * 0.75);
-  ok("все окна в пределах глаза", allFit,
-     live3.map((x) => x.id + ":" + (Math.abs(x.tx) + x.tw / 2).toFixed(0)).join(" ") + " / " + HSO.layout.eyeW);
+  // Окна теперь закреплены в КОМНАТЕ, поэтому крайнее может частично выйти
+  // за границу глаза — это ожидаемо. Проверяем, что:
+  //  а) окна не схлопнуты,
+  //  б) центр каждого окна ещё достижим поворотом головы,
+  //  в) суммарно они образуют видимую «сцену», а не одну точку.
+  const allFit = live3.every((x) =>
+    x.tw > 100 &&
+    Math.abs(x.roomYaw || 0) <= HSO.layout.maxYaw() &&
+    Math.abs(x.roomPitch || 0) <= 32);
+  ok("все окна в комнате и достижимы взглядом", allFit,
+     live3.map((x) => x.id + ":yaw" + (x.roomYaw || 0).toFixed(0) + "/w" + x.tw.toFixed(0)).join(" ") +
+     " | maxYaw=" + HSO.layout.maxYaw().toFixed(0));
+  const spreadOk = new Set(live3.map((x) => Math.round(x.roomYaw || 0))).size >= 2;
+  ok("окна разнесены по комнате, а не стопкой", spreadOk,
+     live3.map((x) => (x.roomYaw || 0).toFixed(1)).join(" / "));
 
   console.log(out.join("\n"));
   console.log("ERRORS:", errors.length);

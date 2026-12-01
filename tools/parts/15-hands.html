@@ -124,6 +124,56 @@
       }
     },
 
+    /* ----------------------------------------------------------------------
+       ЦИКЛ ОТПРАВКИ КАДРОВ В MEDIAPIPE
+
+       Оптимизация (важна для FPS на среднем телефоне):
+         • кадр уменьшается до 320×240 и рисуется в offscreen-канвас;
+           MediaPipe не масштабирует 1080p-поток сам;
+         • обрабатывается КАЖДЫЙ ВТОРОЙ кадр камеры (скип одного);
+         • отправка не чаще, чем раз в 66 мс (~15 Гц) и только если
+           предыдущая уже завершилась;
+         • получив результат, кадр камеры НЕ копируется повторно.
+       ---------------------------------------------------------------------- */
+    TP_W: 320,
+    TP_H: 240,
+    frameSkip: 2,          // обрабатывать каждый 2-й кадр
+    _frameNo: 0,
+    _tpCanvas: null,
+    _tpCtx: null,
+
+    /** Offscreen-канвас 320×240 для трекинга */
+    tpCanvas() {
+      if (!this._tpCanvas) {
+        const c = document.createElement("canvas");
+        c.width = this.TP_W;
+        c.height = this.TP_H;
+        this._tpCanvas = c;
+        this._tpCtx = c.getContext("2d", { alpha: false, willReadFrequently: false });
+      }
+      return this._tpCanvas;
+    },
+
+    /** Кадр камеры → 320×240 (с обрезкой по центру, без искажений) */
+    tpFrame(video) {
+      const c = this.tpCanvas();
+      const ctx = this._tpCtx;
+      if (!c || !ctx) return video;
+      const vw = video.videoWidth || 640;
+      const vh = video.videoHeight || 480;
+      const scale = Math.max(this.TP_W / vw, this.TP_H / vh);
+      const sw = this.TP_W / scale;
+      const sh = this.TP_H / scale;
+      const sx = (vw - sw) / 2;
+      const sy = (vh - sh) / 2;
+      try {
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, this.TP_W, this.TP_H);
+      } catch (e) {
+        return video;
+      }
+      return c;
+    },
+
     /* ---------- цикл отправки кадров ---------- */
     startLoop() {
       if (this.sendTimer) return;
@@ -134,12 +184,17 @@
         if (!this.hands) return;
         const v = HSO.camera.video;
         const t = performance.now();
-        // ~20 к/с достаточно для трекинга и экономит батарею
-        // ~18 к/с: трекингу хватает, а WebView не захлёбывается
-        if (!busy && v && v.readyState >= 2 && (t - this.lastResult) > 55) {
+        this._frameNo++;
+
+        // Пока рука найдена — держим ~15 Гц. Если рука потеряна, трекинг
+        // замедляется вдвое: экран важнее, чем поиск руки за кадром.
+        const gap = S.handVisible ? 66 : 132;
+        const everyOther = (this._frameNo % this.frameSkip) === 0;
+
+        if (!busy && v && v.readyState >= 2 && everyOther && (t - this.lastResult) > gap) {
           busy = true;
           this.lastResult = t;
-          Promise.resolve(this.hands.send({ image: v }))
+          Promise.resolve(this.hands.send({ image: this.tpFrame(v) }))
             .catch(() => { /* пропускаем кадр */ })
             .then(() => { busy = false; });
         } else if (t - this.lastTrackTime > 1400 && S.handVisible) {
@@ -493,6 +548,11 @@
     start() { return Hands.start(); },
     stop() { return Hands.stop(); },
     get ready() { return Hands.ready; },
+    // Профиль трекинга (320×240, каждый 2-й кадр) — доступен и снаружи
+    get TP_W() { return Hands.TP_W; },
+    get TP_H() { return Hands.TP_H; },
+    get frameSkip() { return Hands.frameSkip; },
+    tpCanvas() { return Hands.tpCanvas(); },
     impl: Hands
   };
 })();

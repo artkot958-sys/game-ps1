@@ -55,6 +55,10 @@ function ev(type, props) {
   doc.querySelector("#btnLaunch").click();
   await sleep(900);
 
+  // Окна теперь стоят в комнате веером, поэтому для проверки броска нужен
+  // ОДИН свободный окно по центру: закрываем стартовую «Библиотеку».
+  HSO.wm.order.slice().forEach((id) => { if (id !== "calc") HSO.wm.close(id, true); });
+  await sleep(500);
   const w = HSO.wm.open("calc");
   await sleep(400);
   const D = HSO.dragWin;
@@ -107,7 +111,11 @@ function ev(type, props) {
   win.dispatchEvent(ev("pointermove", { clientX: 520, clientY: 210, pointerType: "touch" }));
   win.dispatchEvent(ev("pointerup", { clientX: 520, clientY: 210, pointerType: "touch" }));
   await sleep(60);
-  ok("tilt returns to user rotation, not 0", Math.abs(w.try_ - w.userRy) < 0.01, "try_=" + w.try_.toFixed(2) + " userRy=" + w.userRy);
+  // Окно закреплено в комнате, поэтому итоговый наклон = собственный поворот
+  // (userRy) + наклон из-за смещения по азимуту (мал, ≤ 6°).
+  ok("tilt keeps user rotation", Math.abs(w.try_ - w.userRy) <= 6,
+     "try_=" + w.try_.toFixed(2) + " userRy=" + w.userRy + " (допуск 6°)");
+  ok("tilt not reset to zero", w.try_ !== 0, "try_=" + w.try_.toFixed(2));
 
   /* ---- 4. reset гасит инерцию ---- */
   D.startInertia(w, 900, 0);

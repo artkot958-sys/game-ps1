@@ -132,6 +132,19 @@
       <div class="lbl"></div>
     </div>
 
+    <!-- Привязка окон в комнате: подсказка «окно за спиной» + центрирование.
+         Внутри глаза — значит дублируется в оба глаза автоматически. -->
+    <div class="offscreen" data-offscreen>
+      <span class="offs-name" data-offscreen-name></span>
+      <button class="offs-btn" type="button" data-act="win:center" title="Центрировать перед собой">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2"/>
+          <path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>
+        </svg>
+        <span class="offs-txt">Центрировать</span>
+      </button>
+    </div>
+
     <div class="hud">
       <div class="hud-chip left" data-chip-track>
         <span class="dot"></span><span class="txt">Hands: init</span>
@@ -168,6 +181,12 @@
           </div>
         </div>
         <div class="dock-sep"></div>
+        <button class="dock-app dock-center" data-act="win:center" type="button" aria-label="Центрировать окно перед собой" title="Центрировать перед собой">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/>
+          </svg>
+        </button>
         <div class="dock-apps">
           <button class="dock-app" data-app="library" data-act="dock:toggle" type="button" aria-label="Библиотека приложений">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">

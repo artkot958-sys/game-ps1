@@ -90,6 +90,7 @@
   let last = performance.now();
   let fpsAcc = 0, fpsFrames = 0, fpsLast = performance.now();
   let lowStreak = 0;
+  let lastOffs = 0;
 
   document.addEventListener("visibilitychange", () => {
     // Пока вкладка/приложение скрыто — не крутим цикл вхолостую
@@ -138,6 +139,12 @@
 
     // Инерция брошенного окна
     if (HSO.dragWin && !HSO.dragWin.active) HSO.dragWin.updateInertia(dt);
+
+    // Индикатор «окно за спиной» — 4 раза в секунду, не чаще
+    if (t - lastOffs > 250) {
+      lastOffs = t;
+      if (HSO.wm && HSO.wm.updateOffscreen && HSO.wm.order.length) HSO.wm.updateOffscreen();
+    }
 
     // Перетаскивание рукой
     if (HSO.dragWin && HSO.dragWin.active && HSO.dragWin.mode === "hand") {
@@ -428,6 +435,9 @@
         HSO.camera.syncCanvasSize();
         HSO.wm.relayout(true);
       }, 900);
+
+      // Комната из прошлого запуска: показываем окна там же, где оставили
+      try { HSO.wm.restoreRoom(); } catch (e) {}
 
       // Приветствие + стартовое окно «Библиотека приложений»
       HSO.toast.show("Horizon Spatial OS запущен · Stereo SBS", "ok", 2600);

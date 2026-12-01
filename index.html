@@ -341,7 +341,39 @@ img,svg,video,canvas{display:block}
 /* На телефоне 3D-слой окон — самое дорогое место. Оставляем preserve-3d
    только для самих окон, а мир двигаем 2D-сдвигом + поворотом. */
 html.touch .space3d{perspective:900px}
-html.touch .win{will-change:transform;backface-visibility:hidden}
+
+/* --------------------------------------------------------------------------
+   КЛЮЧ К 30+ FPS НА ТЕЛЕФОНЕ
+
+   .space3d раньше был единым preserve-3d-слоем: при каждом повороте головы
+   браузеру приходилось перерисовывать весь слой со всеми окнами.
+   Теперь каждый глаз — обычный 2D-контейнер, а КАЖДОЕ окно — самостоятельный
+   композитный слой (translate3d → GPU). Поворот головы меняет только
+   transform окон, содержимое не перерисовывается вообще.
+   -------------------------------------------------------------------------- */
+html.touch .space3d{
+  /* perspective на контейнере остаётся: каждый поворот окна получает
+     собственную перспективу и выглядит объёмно, но слой НЕ является
+     единым preserve-3d-полотном — окна композитятся по отдельности. */
+  perspective:900px;
+  transform-style:flat;
+  overflow:visible;              /* окно должно уметь уйти за край, а не обрезаться */
+}
+html.touch .space3d .world{
+  transform:none!important;      /* мировая система координат = центр глаза */
+  transform-style:flat;
+}
+html.touch .win{
+  will-change:transform,opacity;
+  backface-visibility:hidden;
+  transform-style:flat;
+  contain:layout style paint;
+}
+html.touch .win-shell{
+  /* blur уже выключен в 07-resp; здесь убираем дорогой conic-gradient-ореол */
+  contain:paint;
+  transform:none;
+}
 
 /* --- 4.1 Окно --- */
 .win{
@@ -753,6 +785,54 @@ html.touch .win{will-change:transform;backface-visibility:hidden}
 .hud-chip.fps{font-variant-numeric:tabular-nums;opacity:.7}
 .hud-chip.min{opacity:.42}
 
+/* Кнопка «Центрировать перед собой» (док) */
+.dock-app.dock-center{
+  background:linear-gradient(150deg,rgba(0,129,251,.34),rgba(0,90,200,.20));
+  border:1px solid rgba(90,180,255,.45);
+  box-shadow:0 0 0 1px rgba(0,0,0,.25) inset,0 0 14px rgba(0,150,255,.28);
+}
+.dock-app.dock-center svg{width:19px;height:19px}
+
+/* Индикатор окна вне поля зрения */
+.offscreen{
+  position:absolute;left:50%;top:calc(46px + var(--safe-t,0px));
+  transform:translate(-50%,-8px);
+  z-index:38;pointer-events:none;
+  display:flex;align-items:center;gap:8px;
+  opacity:0;visibility:hidden;
+  transition:opacity .3s var(--ease),transform .35s var(--ease-out),visibility .3s;
+}
+.offscreen.on{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.offs-btn{
+  pointer-events:auto;
+  display:inline-flex;align-items:center;gap:7px;
+  height:34px;padding:0 13px;border-radius:99px;
+  font:inherit;font-size:11.5px;font-weight:650;letter-spacing:.2px;
+  color:#eaf6ff;cursor:pointer;
+  background:linear-gradient(180deg,rgba(22,34,56,.94),rgba(9,14,24,.96));
+  border:1px solid rgba(110,190,255,.48);
+  box-shadow:0 10px 26px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.3);
+  transition:transform .16s var(--ease-out),border-color .2s,box-shadow .2s;
+}
+.offs-btn:active{transform:scale(.96)}
+.offs-btn:hover{border-color:rgba(150,220,255,.8);box-shadow:0 12px 30px rgba(0,0,0,.55),0 0 20px rgba(0,150,255,.35)}
+.offs-btn svg{width:16px;height:16px;flex:0 0 auto;color:#7fd4ff}
+.offs-name{
+  font-size:10.5px;font-weight:600;letter-spacing:.4px;
+  color:#9fc4e8;text-transform:uppercase;
+  padding:0 8px;height:22px;display:inline-flex;align-items:center;
+  border-radius:99px;background:rgba(8,14,24,.72);
+  border:1px solid rgba(120,170,220,.22);
+}
+/* Стрелка-подсказка: в какую сторону повернуться */
+.offscreen.dir-left .offs-btn::before,
+.offscreen.dir-right .offs-btn::before{
+  content:"";width:0;height:0;flex:0 0 auto;
+  border-top:5px solid transparent;border-bottom:5px solid transparent;
+}
+.offscreen.dir-left .offs-btn::before{border-right:7px solid #7fd4ff;margin-right:2px}
+.offscreen.dir-right .offs-btn::before{border-left:7px solid #7fd4ff;margin-right:2px}
+
 /* Лазерный слой */
 .fx-layer{position:absolute;inset:0;z-index:36;pointer-events:none;overflow:hidden}
 .laser-canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -1014,6 +1094,7 @@ html.touch .win{will-change:transform;backface-visibility:hidden}
   .ds-meta{font-size:7.5px;gap:3px}
   .ds-meta svg{width:9px;height:9px}
   .dock-help{display:none}
+  .dock-app.dock-center{width:31px;height:31px}
   .dock-handle{width:48px;margin-top:4px}
 }
 
@@ -1676,6 +1757,19 @@ html.desktop .dock{max-width:560px}
       <div class="lbl"></div>
     </div>
 
+    <!-- Привязка окон в комнате: подсказка «окно за спиной» + центрирование.
+         Внутри глаза — значит дублируется в оба глаза автоматически. -->
+    <div class="offscreen" data-offscreen>
+      <span class="offs-name" data-offscreen-name></span>
+      <button class="offs-btn" type="button" data-act="win:center" title="Центрировать перед собой">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2"/>
+          <path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>
+        </svg>
+        <span class="offs-txt">Центрировать</span>
+      </button>
+    </div>
+
     <div class="hud">
       <div class="hud-chip left" data-chip-track>
         <span class="dot"></span><span class="txt">Hands: init</span>
@@ -1712,6 +1806,12 @@ html.desktop .dock{max-width:560px}
           </div>
         </div>
         <div class="dock-sep"></div>
+        <button class="dock-app dock-center" data-act="win:center" type="button" aria-label="Центрировать окно перед собой" title="Центрировать перед собой">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/>
+          </svg>
+        </button>
         <div class="dock-apps">
           <button class="dock-app" data-app="library" data-act="dock:toggle" type="button" aria-label="Библиотека приложений">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -1931,7 +2031,8 @@ html.desktop .dock{max-width:560px}
     layout: "hso.layout.v1",
     mode: "hso.mode.v1",
     prefs: "hso.prefs.v1",
-    browser: "hso.browser.v1"
+    browser: "hso.browser.v1",
+    room: "hso.room.v1"        // углы привязки окон в комнате (yaw/pitch)
   };
 
   /* ------------------------------------------------------------------------
@@ -2200,7 +2301,142 @@ html.desktop .dock{max-width:560px}
       S.eyeW = this.eyeW;
       S.eyeH = this.eyeH;
       document.documentElement.style.setProperty("--eye-w", (this.eyeW / window.innerWidth) * 100 + "%");
-      // Ширина глаза = половина экрана даже до первой отрисовки (CSS flex 50%)
+      // Кэш для worldPos: 1 px на пустой мировой единице при z = 0
+      this.pxPerUnit = (this.eyeW / 2) / Math.tan((this.fovX() / 2) * Math.PI / 180);
+    },
+
+    /* ----------------------------------------------------------------------
+       МИРОВЫЕ КООРДИНАТЫ КОМНАТЫ
+
+       Мир задан сферическими координатами: (yaw, pitch) в градусах и
+       дистанция d в «пустых» единицах. z = 0 — плоскость фокуса, такой же
+       масштаб, как у прежней экранной раскладки, поэтому размеры окон
+       остаются пиксельными.
+
+         yaw   > 0 — вправо от взгляда (вокруг вертикальной оси)
+         pitch > 0 — вверх
+         d     > 1 — дальше и мельче, < 1 — ближе и крупнее
+
+       Окно хранит именно эти числа. Поворот головы их не меняет —
+       поэтому окно остаётся на своём месте в комнате (над диваном),
+       а не едет за глазами.
+       ---------------------------------------------------------------------- */
+    D: 900,                 // дистанция окна по умолчанию
+
+    /** Горизонтальный угол обзора одного глаза (градусы) */
+    fovX() {
+      return 2 * Math.atan((this.eyeW / 2) / this.P) * 180 / Math.PI;
+    },
+    /**
+     * Предел мирового азимута. Окно может висеть в стороне от «нуля»
+     * (над диваном, сбоку) — тогда при взгляде прямо его не видно,
+     * и это правильно. ±72° — уже почти за плечом.
+     */
+    maxYaw() {
+      return 72;
+    },
+
+    /** Привести угол к (-180..180] и ограничить разумным сектором ±72° */
+    clampYaw(yaw) {
+      const norm = ((yaw + 540) % 360) - 180;
+      const m = this.maxYaw();
+      return clamp(norm, -m, m);
+    },
+
+    /**
+     * Перспективный коэффициент для дистанции d.
+     * d = D → 1 (масштаб 1:1), дальше (d > D) → меньше, ближе → крупнее.
+     * Это согласовано с CSS: z = D − d, а perspective 1250 у слоя мира.
+     */
+    K(d) {
+      const dist = d || this.D;
+      return this.P / (this.P + (dist - this.D));
+    },
+
+    /** Мировая точка → пиксели глаза (перспективная проекция) */
+    project(wp) {
+      const k = this.P / Math.max(200, this.P + (wp.z || 0));
+      return { x: wp.x * k, y: wp.y * k, scale: k };
+    },
+
+    /** Экранные пиксели (от центра глаза) → мировая точка */
+    unproject(px, py, d) {
+      const dist = d || this.D;
+      const k = this.K(dist);
+      return { x: px / k, y: py / k, z: Math.round(this.D - dist), d: dist };
+    },
+
+    /**
+     * Позиция окна по его мировой привязке с учётом текущего поворота головы.
+     * Возвращает экранные tx/ty/tz/ry/scale для Win.
+     */
+    worldPos(w) {
+      const s = S.sensor || {};
+      const yaw = s.yawS || 0;
+      const pitch = s.pitchS || 0;
+      const rx = (w && typeof w.roomYaw === "number") ? w.roomYaw : 0;
+      const ry = (w && typeof w.roomPitch === "number") ? w.roomPitch : 0;
+      const d = (w && w.roomD) || this.D;
+
+      const dy = rx - yaw;
+      const dp = ry - pitch;
+      // k — перспективный коэффициент: ближе (d < D) окно крупнее и уходит
+      // в сторону сильнее, дальше — наоборот. Это и есть «закреплено в комнате».
+      const k = clamp(this.K(d), 0.55, 1.45);
+
+      // На 1° поворота голова смещает окно на (eyeW/2)/(fovX/2) пикселей
+      const x = (dy / (this.fovX() / 2)) * (this.eyeW / 2) * k;
+      // Вертикаль считаем по вертикальному FOV
+      const vFov = this.vFov();
+      const y = (dp / (vFov / 2)) * (this.eyeH / 2) * k;
+
+      return {
+        x: x,
+        y: -y,
+        z: Math.round(this.D - d),
+        ry: clamp(-dy * 0.55, -32, 32) + (w && w.userRy ? w.userRy : 0),
+        scale: k
+      };
+    },
+
+    /** Вертикальный угол обзора (градусы) */
+    vFov() {
+      return 2 * Math.atan((this.eyeH / 2) / this.P) * 180 / Math.PI;
+    },
+
+    /** Закрепить окно там, куда сейчас смотрит голова (+ смещение) */
+    anchorToView(w, offYaw, offPitch) {
+      if (!w) return;
+      const s = S.sensor || {};
+      w.roomYaw = this.clampYaw((s.yawS || 0) + (offYaw || 0));
+      w.roomPitch = clamp((s.pitchS || 0) + (offPitch || 0), -32, 32);
+      w.roomD = w.roomD || this.D;
+      w.free = true;
+    },
+
+    /** Перевести экранную позицию окна обратно в мировые углы (после перетаскивания) */
+    fromScreen(w) {
+      if (!w) return;
+      const s = S.sensor || {};
+      const d = clamp(this.D - (w.tz || 0), 380, 1500);
+      const k = this.K(d);
+      const dYaw = (w.tx / k / (this.eyeW / 2)) * (this.fovX() / 2);
+      const dPitch = (-w.ty / k / (this.eyeH / 2)) * (this.vFov() / 2);
+      w.roomYaw = this.clampYaw((s.yawS || 0) + dYaw);
+      w.roomPitch = clamp((s.pitchS || 0) + dPitch, -32, 32);
+      w.roomD = d;
+    },
+
+    /** Угловое смещение окна от текущего направления взгляда (для «Центрировать») */
+    offsetOf(w) {
+      const s = S.sensor || {};
+      const dy = ((w.roomYaw || 0) - (s.yawS || 0));
+      const norm = ((dy + 540) % 360) - 180;
+      return {
+        yaw: norm,
+        pitch: (w.roomPitch || 0) - (s.pitchS || 0),
+        behind: Math.abs(norm) > this.fovX() * 0.5
+      };
     },
     /** Базовый размер окна */
     baseSize(expanded) {
@@ -2213,13 +2449,13 @@ html.desktop .dock{max-width:560px}
       return { w: Math.round(w), h: Math.round(h) };
     },
     /**
-     * Позиции для открытых окон.
-     * 1 окно  — по центру.
+     * Раскладка по умолчанию — в мировых углах комнаты.
+     * 1 окно  — по центру взгляда.
      * 2 окна  — плотная пара (активное слева).
-     * 3 окна  — «веер» как в Horizon OS: центральное окно впереди,
-     *           боковые развёрнуты внутрь и уведены назад.
-     * Гарантия: суммарная ширина всегда ≤ ширины глаза, поэтому окна
-     * не обрезаются ни на одном телефоне.
+     * 3 окна  — «веер»: центральное впереди, боковые развёрнуты внутрь.
+     *
+     * Важно: углы задаются ОДИН РАЗ при открытии/перестройке. Дальше окно
+     * живёт в комнате и не двигается при повороте головы.
      */
     slots(list, activeId) {
       const n = Math.min(list.length, 3);
@@ -2227,32 +2463,37 @@ html.desktop .dock{max-width:560px}
       if (!n) return out;
       const active = list.find((w) => w.id === activeId) || list[list.length - 1];
       const others = list.filter((w) => w !== active);
-      const baseY = -this.eyeH * 0.045;
+      const s = S.sensor || {};
+      const basePitch = (s.pitchS || 0) - 1;
+      const baseYaw = s.yawS || 0;
 
       if (n === 1) {
-        const s = this.baseSize(active.expanded);
-        out.set(active.id, { x: 0, y: baseY, z: 0, ry: 0, w: s.w, h: s.h });
+        const sz = this.baseSize(active.expanded);
+        out.set(active.id, { yaw: baseYaw, pitch: basePitch, d: this.D, w: sz.w, h: sz.h });
         return out;
       }
 
       if (n === 2) {
-        const s = this.baseSize(false);
-        // 2 окна рядом должны уложиться в 100% ширины глаза
-        const w = Math.round(Math.min(s.w, this.eyeW * 0.475));
-        const h = Math.round(Math.min(s.h, this.eyeH * 0.62));
-        out.set(active.id, { x: -w * 0.505, y: baseY, z: -w * 0.05, ry: 9, w: w, h: h });
-        if (others[0]) out.set(others[0].id, { x: w * 0.505, y: baseY, z: -w * 0.05, ry: -9, w: w, h: h });
+        const sz = this.baseSize(false);
+        const w = Math.round(Math.min(sz.w, this.eyeW * 0.475));
+        const h = Math.round(Math.min(sz.h, this.eyeH * 0.60));
+        // Разводим окна так, чтобы зазор был не меньше 6% ширины глаза:
+        // в мировых углах это (w + зазор) / (eyeW/2) * (fovX/2).
+        const gap = this.eyeW * 0.055;
+        const spread = clamp(((w + gap) / (this.eyeW / 2)) * (this.fovX() / 2), 0, this.fovX() * 0.42);
+        out.set(active.id, { yaw: baseYaw - spread, pitch: basePitch, d: this.D, w: w, h: h });
+        if (others[0]) out.set(others[0].id, { yaw: baseYaw + spread, pitch: basePitch, d: this.D, w: w, h: h });
         return out;
       }
 
-      // Три окна: центральное + две «створки»
       const cw = Math.round(Math.min(this.eyeW * 0.50, 900));
       const ch = Math.round(Math.min(cw * 0.78, this.eyeH * 0.62));
       const sw = Math.round(cw * 0.86);
       const sh = Math.round(ch * 0.92);
-      out.set(active.id, { x: 0, y: baseY, z: 0, ry: 0, w: cw, h: ch });
-      if (others[0]) out.set(others[0].id, { x: -cw * 0.56, y: baseY, z: -cw * 0.33, ry: 27, w: sw, h: sh });
-      if (others[1]) out.set(others[1].id, { x: cw * 0.56, y: baseY, z: -cw * 0.33, ry: -27, w: sw, h: sh });
+      const side = this.fovX() * 0.30;
+      out.set(active.id, { yaw: baseYaw, pitch: basePitch, d: this.D, w: cw, h: ch });
+      if (others[0]) out.set(others[0].id, { yaw: baseYaw - side, pitch: basePitch, d: this.D * 1.35, w: sw, h: sh });
+      if (others[1]) out.set(others[1].id, { yaw: baseYaw + side, pitch: basePitch, d: this.D * 1.35, w: sw, h: sh });
       return out;
     }
   };
@@ -2282,6 +2523,11 @@ html.desktop .dock{max-width:560px}
       this.closing = false;
       this.free = false;          // позиция задана пользователем
       this.userRy = 0;            // собственный поворот окна (кнопки ↺/↻)
+      /* --- Привязка в комнате (не зависит от поворота головы) --- */
+      this.roomYaw = 0;           // азимут в мире, градусы
+      this.roomPitch = 0;         // наклон в мире, градусы
+      this.roomD = 0;             // дистанция (0 → Layout.D)
+      this.pinned = true;         // true — окно «закреплено» в комнате
       this.leftNode = null;
       this.rightNode = null;
       this.state = {};            // состояние приложения
@@ -2341,12 +2587,18 @@ html.desktop .dock{max-width:560px}
     }
 
     applySize() {
+      // Размеры пишем только при изменении: render() вызывает это каждый кадр,
+      // а любая запись в style ломает композитный слой окна.
+      const w = Math.round(this.w);
+      const h = Math.round(this.h);
+      if (w === this._szW && h === this._szH) return;
+      this._szW = w; this._szH = h;
       [this.leftNode, this.rightNode].forEach((n) => {
         if (!n) return;
-        n.style.width = this.w + "px";
-        n.style.height = this.h + "px";
-        n.style.marginLeft = (-this.w / 2) + "px";
-        n.style.marginTop = (-this.h / 2) + "px";
+        n.style.width = w + "px";
+        n.style.height = h + "px";
+        n.style.marginLeft = (-w / 2) + "px";
+        n.style.marginTop = (-h / 2) + "px";
       });
     }
 
@@ -2366,12 +2618,28 @@ html.desktop .dock{max-width:560px}
       this.both(sel, (n) => { n.innerHTML = html; });
     }
 
+    /**
+     * Задать цель окна.
+     * Если переданы yaw/pitch — это МИРОВЫЕ углы комнаты, они сохраняются
+     * и больше не меняются при повороте головы. Экранные tx/ty тогда
+     * вычисляются каждый кадр из них.
+     */
     setTarget(pos, animate) {
-      this.tx = pos.x; this.ty = pos.y; this.tz = pos.z;
-      this.try_ = (pos.ry || 0) + (this.userRy || 0);
+      if (typeof pos.yaw === "number") {
+        this.roomYaw = Layout.clampYaw(pos.yaw);
+        this.roomPitch = clamp(pos.pitch || 0, -32, 32);
+        if (pos.d) this.roomD = pos.d;
+        this.pinned = true;
+      } else {
+        this.tx = pos.x; this.ty = pos.y; this.tz = pos.z;
+        this.try_ = (pos.ry || 0) + (this.userRy || 0);
+      }
       if (pos.w && pos.w !== this.tw) { this.tw = pos.w; }
       if (pos.h && pos.h !== this.th) { this.th = pos.h; }
-      if (!animate) {
+      if (pos.w || pos.h) this.pendingSize = { w: pos.w || this.tw, h: pos.h || this.th };
+      if (!animate && this.pinned) {
+        this.syncFromWorld(true);
+      } else if (!animate) {
         this.x = this.tx; this.y = this.ty; this.z = this.tz; this.ry = this.try_;
         if (pos.w) this.w = pos.w;
         if (pos.h) this.h = pos.h;
@@ -2380,8 +2648,32 @@ html.desktop .dock{max-width:560px}
       this.dirty = true;
     }
 
+    /** Пересчитать экранную цель из мировой привязки */
+    syncFromWorld(instant) {
+      if (!this.pinned) return false;
+      if (!this.roomD) this.roomD = Layout.D;
+      if (this.worldScale == null) this.worldScale = Layout.K(this.roomD);
+      const p = Layout.worldPos(this);
+      this.tx = p.x; this.ty = p.y; this.tz = p.z;
+      this.try_ = p.ry + (this.userRy || 0);
+      this.worldScale = p.scale;
+      // Ширина/высота тоже берутся из раскладки — иначе после открытия
+      // окно остаётся 420×300 и при baseSize() не подстраивается.
+      if (this.pendingSize) {
+        this.tw = this.pendingSize.w;
+        this.th = this.pendingSize.h;
+        if (instant) { this.w = this.tw; this.h = this.th; this.applySize(); }
+        this.pendingSize = null;
+      }
+      if (instant) { this.x = p.x; this.y = p.y; this.z = p.z; this.ry = this.try_; }
+      return true;
+    }
+
     render(dt) {
       const d = clamp(dt || 0.016, 0.004, 0.08);
+      // Закреплённое окно: цель каждый кадр берётся из мира. Пока голова
+      // не двигается — числа те же, и в DOM ничего не пишется.
+      if (this.pinned && !this.dragging) this.syncFromWorld(false);
       // плавное сближение (экспоненциальное сглаживание, независимое от fps)
       const ease = this.dragging ? 1 : clamp(1 - Math.exp(-8.5 * d), 0.02, 0.6);
       const easeOp = clamp(1 - Math.exp(-12 * d), 0.02, 0.6);
@@ -2399,15 +2691,24 @@ html.desktop .dock{max-width:560px}
       // Округляем до 0.25 px / 0.25° — глазу незаметно, а строку можно
       // сравнить и не писать в DOM, если ничего не изменилось.
       const rx = (v) => Math.round(v * 4) / 4;
+      // Итоговый масштаб = анимация открытия × удалённость в комнате
+      const ws = this.worldScale || 1;
+      // z в DOM не передаём: удалённость уже учтена в worldScale (ws).
+      // Иначе браузер применил бы перспективу дважды и окно «прыгало».
       const tf =
-        "translate3d(" + rx(this.x) + "px," + rx(this.y) + "px," + rx(this.z) + "px) " +
+        "translate3d(" + rx(this.x) + "px," + rx(this.y) + "px,0) " +
         "rotateY(" + rx(this.ry) + "deg) rotateX(" + rx(this.rx) + "deg) " +
-        "scale(" + (Math.round(this.scale * 1000) / 1000) + ")";
+        "scale(" + (Math.round(this.scale * ws * 1000) / 1000) + ")";
       const op = this.opacity.toFixed(2);
+      // Пока окно полностью проявилось, классы и opacity не трогаем:
+      // любая запись в style сбрасывает композитный слой.
+
       // Классы переключаем только при изменении (classList.toggle дёргает
       // пересчёт стилей даже когда значение то же).
       const sig = this.focused + "|" + (!!hot) + "|" + this.dragging;
-      const changedPos = tf !== this._lastTf || op !== this._lastOp;
+      const posChanged = tf !== this._lastTf;
+      const opChanged = op !== this._lastOp;
+      const changedPos = posChanged || opChanged;
       const changedCls = sig !== this._lastSig;
       if (!changedPos && !changedCls) return;
       this._lastTf = tf;
@@ -2415,10 +2716,8 @@ html.desktop .dock{max-width:560px}
       this._lastSig = sig;
       [this.leftNode, this.rightNode].forEach((n) => {
         if (!n) return;
-        if (changedPos) {
-          n.style.transform = tf;
-          n.style.opacity = op;
-        }
+        if (posChanged) n.style.transform = tf;
+        if (opChanged) n.style.opacity = op;
         if (changedCls) {
           n.classList.toggle("focused", this.focused);
           n.classList.toggle("hovered", !!hot);
@@ -2463,15 +2762,15 @@ html.desktop .dock{max-width:560px}
       w.targetOpacity = 1;
       w.targetScale = 0.84;
       w.scale = 0.84;
-      // стартовая позиция: из дока (эффект «вылета»)
-      w.x = 0; w.y = Layout.eyeH * 0.55; w.z = -260;
-      w.tx = 0; w.ty = Layout.eyeH * 0.55; w.tz = -260;
-      this.focus(id, true);
-      this.relayout(true);
+      // Окно «рождается» в комнате: все окна один раз переставляются веером
+      // вокруг нынешнего направления взгляда, дальше каждое закреплено.
       S.activeWindow = id;
-      // Первое окно всегда показываем сразу — ждать анимации из дока
-      // на медленном устройстве бессмысленно и выглядит как «не запустилось».
-      w.x = w.tx; w.y = w.ty; w.z = w.tz;
+      this.focus(id, true);
+      this.fan(false);
+      // Первое окно показываем сразу — на медленном устройстве ждать
+      // анимации бессмысленно и выглядит как «не запустилось».
+      w.syncFromWorld(true);
+      w.worldScale = w.worldScale || 1;
       this.updateDock();
       if (HSO.appRegistry && HSO.appRegistry[id]) {
         try {
@@ -2515,6 +2814,7 @@ html.desktop .dock{max-width:560px}
       w.minimized = true;
       w.targetOpacity = 0;
       w.targetScale = 0.7;
+      // Позицию в комнате НЕ трогаем: свернули — вернётся на то же место.
       w.tz = -600;
       w.tx = 0;
       w.ty = -Layout.eyeH * 0.5;
@@ -2538,8 +2838,8 @@ html.desktop .dock{max-width:560px}
       w.targetScale = 1;
       if (w.leftNode) w.leftNode.classList.remove("minimized");
       if (w.rightNode) w.rightNode.classList.remove("minimized");
-      w.y = Layout.eyeH * 0.5; w.ty = w.y; w.tz = -400;
-      this.relayout(true);
+      w.syncFromWorld(true);
+      this.relayout(false);
     },
 
     toggleMin(id) {
@@ -2577,12 +2877,18 @@ html.desktop .dock{max-width:560px}
       const slots = Layout.slots(live, active);
       live.forEach((w) => {
         if (w.dragging) return;
-        // Пользователь вручную переставил окно — не дёргаем его раскладкой.
-        // Вернуть в строй можно кнопкой «Сбросить раскладку».
-        if (w.free) return;
         const s = slots.get(w.id);
         if (!s) return;
-        if (w.userRy) s.ry = (s.ry || 0) + w.userRy;
+        // Окно, один раз поставленное в комнату, раскладка НЕ двигает:
+        // иначе оно «съезжало» бы при каждом повороте головы. Но размер
+        // (развернуть/свернуть) обновляем — иначе окно не растёт.
+        if (w.free || w.pinned) {
+          if (s.w && (Math.abs(w.tw - s.w) > 1 || Math.abs(w.th - s.h) > 1)) {
+            w.pendingSize = { w: s.w, h: s.h };
+            w.syncFromWorld(false);
+          }
+          return;
+        }
         w.setTarget(s, animate);
       });
       this.updateDock();
@@ -2595,6 +2901,136 @@ html.desktop .dock{max-width:560px}
       if (w.minimized) { this.restore(id); this.focus(id); return; }
       if (S.activeWindow === id) this.minimize(id);
       else this.focus(id);
+    },
+
+    /** Поставить окно туда, куда смотрю сейчас (кнопка «Центрировать») */
+    centerOnView(id, opts) {
+      const w = this.wins.get(id) || (id == null ? this.wins.get(S.activeWindow) : null);
+      if (!w || w.closing) return null;
+      const o = opts || {};
+      Layout.anchorToView(w, o.offYaw || 0, o.offPitch || 0);
+      w.syncFromWorld(true);
+      this.focus(w.id, true);
+      HSO.toast.show("Окно «" + (APPS[w.id] ? APPS[w.id].name : w.id) + "» перед вами", "ok", 1500);
+      this.saveRoom();
+      this.updateOffscreen();
+      return w;
+    },
+
+    /**
+     * Переставить все открытые окна веером перед текущим направлением взгляда.
+     * Вызывается при открытии нового окна и по кнопке «Сбросить раскладку».
+     * После этого окна снова закреплены в комнате.
+     */
+    fan(animate) {
+      const live = this.order.map((x) => this.wins.get(x))
+        .filter((w) => w && !w.closing && !w.minimized);
+      if (!live.length) return;
+      const active = this.wins.get(S.activeWindow);
+      const slots = Layout.slots(live, active && !active.closing ? active.id : live[live.length - 1].id);
+      live.forEach((w) => {
+        const s = slots.get(w.id);
+        if (!s) return;
+        w.free = false;
+        w.setTarget(s, animate);       // мировые углы + размер, pinned = true
+        w.syncFromWorld(!animate);
+      });
+      this.saveRoom();
+      this.updateOffscreen();
+    },
+
+    /** Переставить окна перед собой по кнопке «Сбросить раскладку» */
+    centerAll() {
+      this.fan(false);
+      HSO.toast.show("Окна снова перед вами", "ok", 1500);
+    },
+
+    /** Открыть окна там, где они были в прошлый раз */
+    restoreRoom() {
+      const data = HSO.util.Store.get(HSO.const.STORE_KEYS.room, null);
+      if (!data) return 0;
+      const ids = Object.keys(data).filter((id) => APPS[id]).slice(0, this.MAX);
+      ids.forEach((id) => {
+        const w = this.open(id);
+        if (!w) return;
+        const rec = data[id] || {};
+        if (typeof rec.yaw === "number") {
+          w.roomYaw = Layout.clampYaw(rec.yaw);
+          w.roomPitch = clamp(rec.pitch || 0, -32, 32);
+          w.roomD = rec.d || Layout.D;
+          w.pinned = true;
+          w.syncFromWorld(true);
+        }
+      });
+      if (ids.length) this.relayout(false);
+      this.updateOffscreen();
+      return ids.length;
+    },
+
+    /** Углы всех окон → localStorage (комната переживает перезапуск) */
+    saveRoom() {
+      try {
+        const data = {};
+        this.wins.forEach((w, id) => {
+          if (!w || w.closing) return;
+          data[id] = { yaw: w.roomYaw, pitch: w.roomPitch, d: w.roomD, w: w.tw };
+        });
+        HSO.util.Store.set(HSO.const.STORE_KEYS.room, data);
+      } catch (e) {}
+    },
+
+    /** Восстановить комнату из localStorage */
+    loadRoom() {
+      const data = HSO.util.Store.get(HSO.const.STORE_KEYS.room, null);
+      if (!data) return false;
+      let any = false;
+      Object.keys(data).forEach((id) => {
+        if (!APPS[id]) return;
+        const w = new Win(id, {});
+        w.roomYaw = data[id].yaw || 0;
+        w.roomPitch = data[id].pitch || 0;
+        w.roomD = data[id].d || Layout.D;
+        any = true;
+        // окно только «запоминается»: реально откроется по действию
+        this.wins.set(id, w);
+      });
+      return any;
+    },
+
+    /**
+     * Индикатор «окно вне поля зрения»: стрелка у края + кнопка
+     * «Центрировать перед собой».
+     */
+    updateOffscreen() {
+      const wrap = HSO.eyes.both("[data-offscreen]");
+      if (!wrap.length) return;
+      const live = this.order.map((x) => this.wins.get(x))
+        .filter((w) => w && !w.closing && !w.minimized);
+      // самое «убежавшее» окно
+      let worst = null, worstAbs = 0;
+      live.forEach((w) => {
+        const o = Layout.offsetOf(w);
+        const a = Math.abs(o.yaw);
+        if (a > worstAbs) { worstAbs = a; worst = w; }
+      });
+      const show = !!worst && worstAbs > Layout.fovX() * 0.42;
+      const label = show && worst ? (APPS[worst.id] ? APPS[worst.id].name : worst.id) : "";
+      const dir = show ? (Layout.offsetOf(worst).yaw > 0 ? "right" : "left") : "left";
+      // Запоминаем, какое именно окно «убежало»: кнопка должна вернуть
+      // ИМЕННО его, а не активное (активное может быть уже перед глазами).
+      this._offsId = show && worst ? worst.id : null;
+      wrap.forEach((n) => {
+        n.classList.toggle("on", show);
+        n.classList.toggle("dir-left", dir === "left");
+        n.classList.toggle("dir-right", dir === "right");
+        const t = n.querySelector("[data-offscreen-name]");
+        if (t) t.textContent = label;
+        const btn = n.querySelector(".offs-btn");
+        if (btn) {
+          if (show && worst) btn.setAttribute("data-win", worst.id);
+          else btn.removeAttribute("data-win");
+        }
+      });
     },
 
     updateDock() {
@@ -3468,20 +3904,15 @@ html.desktop .dock{max-width:560px}
       const pitch = s.pitchS || 0;
       const roll = s.rollS || 0;
 
-      // Окна: панель «закреплена» в комнате — смещаем мир против поворота головы.
-      // Коэффициент < 1 даёт мягкий параллакс (комфорт для глаз).
-      const kYaw = -0.72;
-      const kPitch = 0.34;
-      const kRoll = -0.10;
-      const wTf = "rotateY(" + (yaw * kYaw).toFixed(2) + "deg) " +
-                   "rotateX(" + (pitch * kPitch).toFixed(2) + "deg) " +
-                   "rotateZ(" + (roll * kRoll).toFixed(2) + "deg)";
-      // Пишем transform только при реальном изменении: иначе браузер
-      // каждый кадр пересобирает 3D-слой с окнами (и это даёт «тряску»).
-      if (wTf !== this._wTf) {
-        this._wTf = wTf;
+      /* ОКНА БОЛЬШЕ НЕ СЛЕДУЮТ ЗА ГОЛОВОЙ.
+         Раньше здесь слой мира крутился против поворота головы — из-за этого
+         окна «прилипали» к экрану HUD. Теперь каждый Win хранит свои мировые
+         углы (roomYaw/roomPitch) и сам считает экранную проекцию каждый кадр
+         (Layout.worldPos). Слой мира неподвижен. */
+      if (this._wTf !== "fixed") {
+        this._wTf = "fixed";
         for (let i = 0; i < this.worlds.length; i++) {
-          this.worlds[i].style.transform = wTf;
+          this.worlds[i].style.transform = "none";
         }
       }
       // Остальные слои (купол, звёзды, горы) пишем только при изменении —
@@ -3838,6 +4269,56 @@ html.desktop .dock{max-width:560px}
       }
     },
 
+    /* ----------------------------------------------------------------------
+       ЦИКЛ ОТПРАВКИ КАДРОВ В MEDIAPIPE
+
+       Оптимизация (важна для FPS на среднем телефоне):
+         • кадр уменьшается до 320×240 и рисуется в offscreen-канвас;
+           MediaPipe не масштабирует 1080p-поток сам;
+         • обрабатывается КАЖДЫЙ ВТОРОЙ кадр камеры (скип одного);
+         • отправка не чаще, чем раз в 66 мс (~15 Гц) и только если
+           предыдущая уже завершилась;
+         • получив результат, кадр камеры НЕ копируется повторно.
+       ---------------------------------------------------------------------- */
+    TP_W: 320,
+    TP_H: 240,
+    frameSkip: 2,          // обрабатывать каждый 2-й кадр
+    _frameNo: 0,
+    _tpCanvas: null,
+    _tpCtx: null,
+
+    /** Offscreen-канвас 320×240 для трекинга */
+    tpCanvas() {
+      if (!this._tpCanvas) {
+        const c = document.createElement("canvas");
+        c.width = this.TP_W;
+        c.height = this.TP_H;
+        this._tpCanvas = c;
+        this._tpCtx = c.getContext("2d", { alpha: false, willReadFrequently: false });
+      }
+      return this._tpCanvas;
+    },
+
+    /** Кадр камеры → 320×240 (с обрезкой по центру, без искажений) */
+    tpFrame(video) {
+      const c = this.tpCanvas();
+      const ctx = this._tpCtx;
+      if (!c || !ctx) return video;
+      const vw = video.videoWidth || 640;
+      const vh = video.videoHeight || 480;
+      const scale = Math.max(this.TP_W / vw, this.TP_H / vh);
+      const sw = this.TP_W / scale;
+      const sh = this.TP_H / scale;
+      const sx = (vw - sw) / 2;
+      const sy = (vh - sh) / 2;
+      try {
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, this.TP_W, this.TP_H);
+      } catch (e) {
+        return video;
+      }
+      return c;
+    },
+
     /* ---------- цикл отправки кадров ---------- */
     startLoop() {
       if (this.sendTimer) return;
@@ -3848,12 +4329,17 @@ html.desktop .dock{max-width:560px}
         if (!this.hands) return;
         const v = HSO.camera.video;
         const t = performance.now();
-        // ~20 к/с достаточно для трекинга и экономит батарею
-        // ~18 к/с: трекингу хватает, а WebView не захлёбывается
-        if (!busy && v && v.readyState >= 2 && (t - this.lastResult) > 55) {
+        this._frameNo++;
+
+        // Пока рука найдена — держим ~15 Гц. Если рука потеряна, трекинг
+        // замедляется вдвое: экран важнее, чем поиск руки за кадром.
+        const gap = S.handVisible ? 66 : 132;
+        const everyOther = (this._frameNo % this.frameSkip) === 0;
+
+        if (!busy && v && v.readyState >= 2 && everyOther && (t - this.lastResult) > gap) {
           busy = true;
           this.lastResult = t;
-          Promise.resolve(this.hands.send({ image: v }))
+          Promise.resolve(this.hands.send({ image: this.tpFrame(v) }))
             .catch(() => { /* пропускаем кадр */ })
             .then(() => { busy = false; });
         } else if (t - this.lastTrackTime > 1400 && S.handVisible) {
@@ -4207,6 +4693,11 @@ html.desktop .dock{max-width:560px}
     start() { return Hands.start(); },
     stop() { return Hands.stop(); },
     get ready() { return Hands.ready; },
+    // Профиль трекинга (320×240, каждый 2-й кадр) — доступен и снаружи
+    get TP_W() { return Hands.TP_W; },
+    get TP_H() { return Hands.TP_H; },
+    get frameSkip() { return Hands.frameSkip; },
+    tpCanvas() { return Hands.tpCanvas(); },
     impl: Hands
   };
 })();
@@ -4878,6 +5369,9 @@ html.desktop .dock{max-width:560px}
     beginTouch(e, win) {
       if (!win) return;
       this.stopInertia();
+      // Пока тянем — окно живёт в экранных координатах, после отпускания
+      // вернётся в мировые (см. end()).
+      win.pinned = false;
       this.active = true;
       this.mode = "touch";
       this.win = win;
@@ -5002,6 +5496,7 @@ html.desktop .dock{max-width:560px}
       this.win = win;
       win.dragging = true;
       win.free = true;
+      win.pinned = false;
       const p = HSO.pointer.screen;
       this.handStartTip.x = p.x;
       this.handStartTip.y = p.y;
@@ -5055,6 +5550,7 @@ html.desktop .dock{max-width:560px}
       if (!this.active) return;
       const win = this.win;
       const wasMode = this.mode;
+      const wasDragging = !!(win && win.dragging);
       if (win) {
         win.dragging = false;
         win.free = true;
@@ -5070,12 +5566,24 @@ html.desktop .dock{max-width:560px}
           const gb2 = win.rightNode.querySelector(".win-grab-bottom");
           if (gb2) gb2.classList.remove("hot");
         }
-        HSO.toast.show("Окно закреплено в пространстве", "ok", 1200);
-        // «Бросок»: отпустили на ходу — окно доезжает по инерции.
-        if (wasMode === "touch") {
-          const sp = Math.hypot(this._samp.vx, this._samp.vy);
-          if (sp > 260) this.startInertia(win, this._samp.vx, this._samp.vy);
+        // Отпустили → запоминаем yaw/pitch в КОМНАТЕ. Окно остаётся ровно
+        // там, где его оставили, и уезжает за край при повороте головы.
+        try {
+          HSO.layout.fromScreen(win);
+        } catch (e) {}
+        win.pinned = true;
+
+        // «Бросок»: отпустили на ходу — окно доезжает по инерции и только
+        // потом окончательно закрепляется (см. updateInertia).
+        const sp = Math.hypot(this._samp.vx, this._samp.vy);
+        if (wasMode === "touch" && wasDragging && sp > 260) {
+          this.startInertia(win, this._samp.vx, this._samp.vy);
+        } else {
+          win.syncFromWorld(true);
+          HSO.toast.show("Окно закреплено в пространстве", "ok", 1200);
         }
+        if (HSO.wm && HSO.wm.saveRoom) HSO.wm.saveRoom();
+        if (HSO.wm && HSO.wm.updateOffscreen) HSO.wm.updateOffscreen();
       }
       this.active = false;
       this.mode = null;
@@ -5106,6 +5614,7 @@ html.desktop .dock{max-width:560px}
     updateInertia(dt) {
       const w = this.inertWin;
       if (!w || w.closing || w.minimized) { this.stopInertia(); return; }
+      w.pinned = false;
       const eye = HSO.eyes.left;
       if (!eye || !eye.getBoundingClientRect) { this.stopInertia(); return; }
       const r = eye.getBoundingClientRect();
@@ -5124,7 +5633,13 @@ html.desktop .dock{max-width:560px}
       const decay = Math.pow(0.055, dt);
       this.inertV.x *= decay;
       this.inertV.y *= decay;
-      if (Math.hypot(this.inertV.x, this.inertV.y) < 24) this.stopInertia();
+      if (Math.hypot(this.inertV.x, this.inertV.y) < 24) {
+        // Остановились — фиксируем в комнате
+        HSO.layout.fromScreen(w);
+        w.pinned = true;
+        if (HSO.wm && HSO.wm.saveRoom) HSO.wm.saveRoom();
+        this.stopInertia();
+      }
     },
 
     /** Показать/скрыть плашку сброса раскладки */
@@ -5139,13 +5654,14 @@ html.desktop .dock{max-width:560px}
       this.stopInertia();
       HSO.wm.wins.forEach((w) => {
         w.free = false;
+        w.pinned = false;
         w.try_ = 0;
         w.tz = 0;
         w.userRy = 0;
+        w.roomD = HSO.layout.D;
       });
-      HSO.wm.relayout(true);
+      HSO.wm.centerAll();   // веер перед текущим направлением взгляда
       this.refreshPill();
-      HSO.toast.show("Раскладка восстановлена", "ok", 1500);
     }
   };
 
@@ -5656,6 +6172,17 @@ html.desktop .dock{max-width:560px}
             // Перетаскивание начинается на pointerdown (Pointer.onPointerDown)
             // и на удержании pinch (Pointer.feed → Drag.beginFromHand)
           }
+          else if (verb === "center") {
+            // ВАЖНО: это та же ветка, что и у док-кнопки. Раньше ниже висел
+            // второй case "win" с центрированием — он был недостижим,
+            // и кнопка «Центрировать перед собой» не работала вовсе.
+            const id = winId || S.activeWindow;
+            const target = id ? WM().get(id) : null;
+            if (target) WM().centerOnView(target.id);
+            else if (WM().order.length) WM().centerOnView(WM().order[WM().order.length - 1]);
+            else HSO.toast.show("Нет открытых окон", "info", 1400);
+          }
+          else if (verb === "centerAll") { WM().centerAll(); }
           break;
 
         /* ---------------- Калькулятор ---------------- */
@@ -5888,6 +6415,7 @@ html.desktop .dock{max-width:560px}
   let last = performance.now();
   let fpsAcc = 0, fpsFrames = 0, fpsLast = performance.now();
   let lowStreak = 0;
+  let lastOffs = 0;
 
   document.addEventListener("visibilitychange", () => {
     // Пока вкладка/приложение скрыто — не крутим цикл вхолостую
@@ -5936,6 +6464,12 @@ html.desktop .dock{max-width:560px}
 
     // Инерция брошенного окна
     if (HSO.dragWin && !HSO.dragWin.active) HSO.dragWin.updateInertia(dt);
+
+    // Индикатор «окно за спиной» — 4 раза в секунду, не чаще
+    if (t - lastOffs > 250) {
+      lastOffs = t;
+      if (HSO.wm && HSO.wm.updateOffscreen && HSO.wm.order.length) HSO.wm.updateOffscreen();
+    }
 
     // Перетаскивание рукой
     if (HSO.dragWin && HSO.dragWin.active && HSO.dragWin.mode === "hand") {
@@ -6226,6 +6760,9 @@ html.desktop .dock{max-width:560px}
         HSO.camera.syncCanvasSize();
         HSO.wm.relayout(true);
       }, 900);
+
+      // Комната из прошлого запуска: показываем окна там же, где оставили
+      try { HSO.wm.restoreRoom(); } catch (e) {}
 
       // Приветствие + стартовое окно «Библиотека приложений»
       HSO.toast.show("Horizon Spatial OS запущен · Stereo SBS", "ok", 2600);

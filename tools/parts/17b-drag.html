@@ -32,6 +32,9 @@
     beginTouch(e, win) {
       if (!win) return;
       this.stopInertia();
+      // Пока тянем — окно живёт в экранных координатах, после отпускания
+      // вернётся в мировые (см. end()).
+      win.pinned = false;
       this.active = true;
       this.mode = "touch";
       this.win = win;
@@ -156,6 +159,7 @@
       this.win = win;
       win.dragging = true;
       win.free = true;
+      win.pinned = false;
       const p = HSO.pointer.screen;
       this.handStartTip.x = p.x;
       this.handStartTip.y = p.y;
@@ -209,6 +213,7 @@
       if (!this.active) return;
       const win = this.win;
       const wasMode = this.mode;
+      const wasDragging = !!(win && win.dragging);
       if (win) {
         win.dragging = false;
         win.free = true;
@@ -224,12 +229,24 @@
           const gb2 = win.rightNode.querySelector(".win-grab-bottom");
           if (gb2) gb2.classList.remove("hot");
         }
-        HSO.toast.show("Окно закреплено в пространстве", "ok", 1200);
-        // «Бросок»: отпустили на ходу — окно доезжает по инерции.
-        if (wasMode === "touch") {
-          const sp = Math.hypot(this._samp.vx, this._samp.vy);
-          if (sp > 260) this.startInertia(win, this._samp.vx, this._samp.vy);
+        // Отпустили → запоминаем yaw/pitch в КОМНАТЕ. Окно остаётся ровно
+        // там, где его оставили, и уезжает за край при повороте головы.
+        try {
+          HSO.layout.fromScreen(win);
+        } catch (e) {}
+        win.pinned = true;
+
+        // «Бросок»: отпустили на ходу — окно доезжает по инерции и только
+        // потом окончательно закрепляется (см. updateInertia).
+        const sp = Math.hypot(this._samp.vx, this._samp.vy);
+        if (wasMode === "touch" && wasDragging && sp > 260) {
+          this.startInertia(win, this._samp.vx, this._samp.vy);
+        } else {
+          win.syncFromWorld(true);
+          HSO.toast.show("Окно закреплено в пространстве", "ok", 1200);
         }
+        if (HSO.wm && HSO.wm.saveRoom) HSO.wm.saveRoom();
+        if (HSO.wm && HSO.wm.updateOffscreen) HSO.wm.updateOffscreen();
       }
       this.active = false;
       this.mode = null;
@@ -260,6 +277,7 @@
     updateInertia(dt) {
       const w = this.inertWin;
       if (!w || w.closing || w.minimized) { this.stopInertia(); return; }
+      w.pinned = false;
       const eye = HSO.eyes.left;
       if (!eye || !eye.getBoundingClientRect) { this.stopInertia(); return; }
       const r = eye.getBoundingClientRect();
@@ -278,7 +296,13 @@
       const decay = Math.pow(0.055, dt);
       this.inertV.x *= decay;
       this.inertV.y *= decay;
-      if (Math.hypot(this.inertV.x, this.inertV.y) < 24) this.stopInertia();
+      if (Math.hypot(this.inertV.x, this.inertV.y) < 24) {
+        // Остановились — фиксируем в комнате
+        HSO.layout.fromScreen(w);
+        w.pinned = true;
+        if (HSO.wm && HSO.wm.saveRoom) HSO.wm.saveRoom();
+        this.stopInertia();
+      }
     },
 
     /** Показать/скрыть плашку сброса раскладки */
@@ -293,13 +317,14 @@
       this.stopInertia();
       HSO.wm.wins.forEach((w) => {
         w.free = false;
+        w.pinned = false;
         w.try_ = 0;
         w.tz = 0;
         w.userRy = 0;
+        w.roomD = HSO.layout.D;
       });
-      HSO.wm.relayout(true);
+      HSO.wm.centerAll();   // веер перед текущим направлением взгляда
       this.refreshPill();
-      HSO.toast.show("Раскладка восстановлена", "ok", 1500);
     }
   };
 

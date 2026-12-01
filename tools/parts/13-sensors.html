@@ -216,20 +216,15 @@
       const pitch = s.pitchS || 0;
       const roll = s.rollS || 0;
 
-      // Окна: панель «закреплена» в комнате — смещаем мир против поворота головы.
-      // Коэффициент < 1 даёт мягкий параллакс (комфорт для глаз).
-      const kYaw = -0.72;
-      const kPitch = 0.34;
-      const kRoll = -0.10;
-      const wTf = "rotateY(" + (yaw * kYaw).toFixed(2) + "deg) " +
-                   "rotateX(" + (pitch * kPitch).toFixed(2) + "deg) " +
-                   "rotateZ(" + (roll * kRoll).toFixed(2) + "deg)";
-      // Пишем transform только при реальном изменении: иначе браузер
-      // каждый кадр пересобирает 3D-слой с окнами (и это даёт «тряску»).
-      if (wTf !== this._wTf) {
-        this._wTf = wTf;
+      /* ОКНА БОЛЬШЕ НЕ СЛЕДУЮТ ЗА ГОЛОВОЙ.
+         Раньше здесь слой мира крутился против поворота головы — из-за этого
+         окна «прилипали» к экрану HUD. Теперь каждый Win хранит свои мировые
+         углы (roomYaw/roomPitch) и сам считает экранную проекцию каждый кадр
+         (Layout.worldPos). Слой мира неподвижен. */
+      if (this._wTf !== "fixed") {
+        this._wTf = "fixed";
         for (let i = 0; i < this.worlds.length; i++) {
-          this.worlds[i].style.transform = wTf;
+          this.worlds[i].style.transform = "none";
         }
       }
       // Остальные слои (купол, звёзды, горы) пишем только при изменении —
